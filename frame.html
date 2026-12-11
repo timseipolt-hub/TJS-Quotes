@@ -340,7 +340,8 @@ document.getElementById('rset').onchange=e=>{rkey=e.target.value;draw();renderHu
 document.getElementById('preset').onchange=e=>{const v=e.target.value;e.target.value='';if(!v)return;commit(()=>{M=PRESETS[v]()});sel=null;fit()};
 document.getElementById('openB').onclick=()=>document.getElementById('openF').click();
 document.getElementById('openF').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const o=JSON.parse(await f.text());const m=o.M||o;if(!Array.isArray(m.nodes))throw 0;commit(()=>{M=m;uid=o.uid||Math.max(0,...[...m.nodes,...m.members,...m.sections,...m.loads,...m.combos].map(x=>+x.id||0))+1});fit()}catch(_){showErr('That file is not a Frame 2D model')}e.target.value=''};
-document.getElementById('saveB').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({M,uid},null,1)],{type:'application/json'}));a.download='frame-model.json';a.click()};
+let DL=null;try{window.claude?.use?.('downloads').then(d=>{DL=d}).catch(()=>{})}catch(_){}
+document.getElementById('saveB').onclick=()=>{const txt=JSON.stringify({M,uid},null,1);if(DL){DL.save({filename:'frame-model.json',data:new Blob([txt],{type:'application/json'})}).catch(e=>{if(e&&e.code!='declined')showErr('Could not save the file here')});return}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download='frame-model.json';a.click()};
 function showErr(t){const el=document.getElementById('err');el.textContent=t;el.hidden=!t}
 
 /* ---------- HUD ---------- */
