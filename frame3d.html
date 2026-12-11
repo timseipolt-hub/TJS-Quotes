@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Frame 3D</title>
+<meta name="claude:search" content="A 3D space frame analysis app. Model nodes, members, supports, load cases and combinations in three dimensions, orbit the model, and see bending moment, shear, axial, torsion and deflected shape diagrams. Timber and steel members get AS 1720.1 and AS 4100 capacity checks with biaxial bending, and the model exports a calculation report. Includes a model of a timber pergola.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an engineer's analysis tool, same family as Frame 2D
+   IDEA a drafting sheet seen in three dimensions: black members, red loads, blue diagrams
+   COLOUR paper white ground, ink #15191d, load red, result blue, deflection magenta
+   TYPE IBM Plex Sans throughout, tabular numbers in tables
+   LAYOUT toolbar on top; canvas fills left, tabbed panel right (400px); phone: canvas 58svh then panel */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1418);--paper:light-dark(#fbfbf8,#121a20);--ink:light-dark(#15191d,#e6ebee);--mute:light-dark(#5d6870,#93a1ab);--line:light-dark(#d9dde0,#2a353d);--grid:light-dark(#e6e9e3,#1d2830);--panel:light-dark(#f4f5f2,#161f26);--load:light-dark(#d2361e,#ff6a4d);--res:light-dark(#1f5fbf,#5d9bff);--resfill:light-dark(#1f5fbf2e,#5d9bff33);--def:light-dark(#c2127a,#ff5fb7);--sup:light-dark(#0b6e5a,#3fd0a8);--sel:light-dark(#e09600,#ffc23d);--ok:light-dark(#0b7a43,#43d17f);--warn:light-dark(#b86e00,#ffb347);--bad:light-dark(#c1271a,#ff6b5b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));border-bottom:1px solid var(--line);background:var(--bg)}
+h1{font-size:20px;line-height:1.05;letter-spacing:-.02em;margin:0 6px 0 0;font-weight:700;white-space:nowrap}
+h1 small{font-weight:400;color:var(--mute);font-size:13px;letter-spacing:0;margin-left:6px}
+.grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+button,select,input{font:inherit;color:var(--ink)}
+button{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 11px;min-height:34px;cursor:pointer;white-space:nowrap}
+button:hover{background:var(--panel)}
+button.on{background:var(--ink);color:var(--bg)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--res);outline-offset:1px}
+select,input{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 6px;min-height:32px}
+input[type=number]{width:6.5em}
+input[type=checkbox]{min-height:0;width:16px;height:16px;accent-color:var(--ink)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 410px;min-height:0}
+.stage{position:relative;background:var(--paper);min-height:0;overflow:hidden}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.hud{position:absolute;left:12px;top:10px;right:12px;display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px;pointer-events:none}
+.hud>*{pointer-events:auto}
+.chip{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-size:13px}
+.chip button{min-height:26px;padding:1px 8px;margin-left:4px}
+.status{position:absolute;left:12px;bottom:10px;font-size:13px;color:var(--mute);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:4px 9px;max-width:calc(100% - 200px)}
+.zoom{position:absolute;right:12px;bottom:10px;display:flex;gap:4px}
+.err{position:absolute;left:50%;top:56px;transform:translateX(-50%);background:var(--bad);color:#fff;padding:8px 12px;border-radius:8px;font-weight:500;max-width:90%}
+aside{border-left:1px solid var(--line);display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;background:var(--bg)}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;border:0;border-radius:0;border-bottom:2px solid transparent;padding:10px 4px;font-weight:500}
+.tabs button.on{background:none;color:var(--ink);border-bottom-color:var(--ink)}
+.pane{overflow:auto;padding:14px 16px 40px}
+h2{font-size:15px;margin:18px 0 8px;font-weight:600}
+h2:first-child{margin-top:0}
+h3{font-size:13px;margin:12px 0 6px;font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.row label{display:flex;gap:5px;align-items:center}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+th{text-align:left;font-weight:500;color:var(--mute);padding:4px 5px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:3px 5px;border-bottom:1px solid var(--line);white-space:nowrap}
+td input[type=number]{width:5.2em;min-height:28px;padding:2px 4px}
+td select{min-height:28px;padding:1px 3px;max-width:11em}
+td.n{text-align:right}
+tr.pick{cursor:pointer}tr.pick:hover td{background:var(--panel)}tr.cur td{background:color-mix(in srgb,var(--sel) 18%,transparent)}
+.x{border:0;background:none;color:var(--mute);min-height:0;padding:2px 6px}
+.ok{color:var(--ok);font-weight:600}.warn{color:var(--warn);font-weight:600}.bad{color:var(--bad);font-weight:600}
+.note{color:var(--mute);font-size:13px;margin:8px 0}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-variant-numeric:tabular-nums}
+.kv span:nth-child(odd){color:var(--mute)}
+.probe{position:absolute;width:0;height:0;overflow:hidden}
+.box{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;background:var(--panel)}
+[hidden]{display:none!important}
+#repOv{position:fixed;inset:0;z-index:20;background:var(--panel);overflow:auto}
+.repbar{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));background:var(--bg);border-bottom:1px solid var(--line)}
+.repbar input{width:9.5em}
+.repwrap{padding:20px max(16px,env(safe-area-inset-left,0px)) 48px}
+.des input[type=number]{width:4.2em}
+@media(max-width:900px){body{overflow:auto;display:block}main{display:block}.stage{height:58svh;min-height:340px}aside{border-left:0;border-top:1px solid var(--line)}.pane{overflow:visible}h1 small{display:none}.status{display:none}}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Frame 3D<small>linear elastic space frame</small></h1>
+  <div class="seg" id="tools">
+    <button data-t="select" title="Select (V). Drag to orbit, Shift or right-drag to pan">Select</button>
+    <button data-t="member" title="Click two nodes to join them with a member (M)">Member</button>
+  </div>
+  <div class="grp">
+    <select id="diag" aria-label="Diagram">
+      <option value="none">Model and loads</option><option value="My">Moment, major axis</option><option value="Mz">Moment, minor axis</option><option value="Vz">Shear, major axis</option><option value="Vy">Shear, minor axis</option><option value="N">Axial force</option><option value="T">Torsion</option><option value="D">Deflected shape</option><option value="U">Design ratio</option>
+    </select>
+    <select id="rset" aria-label="Result set"></select>
+  </div>
+  <div class="seg" id="views">
+    <button data-v="iso">3D</button><button data-v="front">Front</button><button data-v="side">Side</button><button data-v="plan">Plan</button>
+  </div>
+  <div class="grp">
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <select id="preset" style="max-width:10em" aria-label="New model">
+      <option value="">New…</option><option value="pergola">Pergola (from your drawing)</option><option value="shed">Portal frame shed, 2 frames</option><option value="beam">Simply supported beam</option><option value="blank">Blank</option>
+    </select>
+    <button id="openB">Open</button><input type="file" id="openF" accept=".json,application/json" hidden>
+    <button id="saveB">Save</button><button id="repB">Report</button>
+  </div>
+</header>
+
+<main>
+  <section class="stage" id="stage">
+    <canvas id="cv"></canvas>
+    <div class="hud" id="hud"></div>
+    <div class="err" id="err" hidden></div>
+    <div class="status" id="status">Drag to orbit · Shift-drag or right-drag to pan · scroll or pinch to zoom</div>
+    <div class="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="fit">Fit</button></div>
+  </section>
+  <aside>
+    <nav class="tabs" id="tabs">
+      <button data-p="model">Model</button><button data-p="loads">Loads</button><button data-p="sections">Sections</button><button data-p="results">Results</button>
+    </nav>
+    <div class="pane" id="pane"></div>
+  </aside>
+</main>
+<div class="probe" id="probe"></div>
+<div id="repOv" hidden>
+  <div class="repbar"><b style="margin-right:6px">Calculation report</b><input id="rpProj" placeholder="Project" aria-label="Project"><input id="rpJob" placeholder="Job no." aria-label="Job number"><input id="rpBy" placeholder="Designed by" aria-label="Designed by"><input id="rpChk" placeholder="Checked by" aria-label="Checked by"><button id="repDl">Download .html</button><button id="repPr">Print</button><button id="repX">Close</button></div>
+  <div class="repwrap"><div class="rep" id="repBody"></div></div>
+</div>
+<style id="repcss"></style>
+
+<script>
+{
+/* ---------- Library (typical values — verify against current manufacturer tables) ---------- */
+const MATS=[
+ {id:'S300',name:'Steel Gr 300 (hot rolled)',E:200000,G:80000,f:300,phi:0.9,rho:7850},
+ {id:'C350',name:'Steel C350L0 (RHS/SHS)',E:200000,G:80000,f:350,phi:0.9,rho:7850},
+ {id:'C450',name:'Steel C450L0 (RHS/SHS)',E:200000,G:80000,f:450,phi:0.9,rho:7850},
+ {id:'MGP10',name:'Timber MGP10',E:10000,G:667,f:17,phi:0.85,rho:550,tim:{fb:17,ft:7.7,fc:18,fs:2.6,phis:[0.95,0.85,0.75],sawn:true}},
+ {id:'MGP12',name:'Timber MGP12',E:12700,G:847,f:28,phi:0.85,rho:550,tim:{fb:28,ft:15,fc:24,fs:3.5,phis:[0.95,0.85,0.75],sawn:true}},
+ {id:'F17',name:'Hardwood F17 (seasoned)',E:14000,G:933,f:42,phi:0.85,rho:1000,tim:{fb:42,ft:25,fc:34,fs:3.6,phis:[0.9,0.8,0.7],sawn:true}},
+ {id:'LVL',name:'LVL13 (generic, check supplier data)',E:13200,G:880,f:48,phi:0.9,rho:620,tim:{fb:48,ft:33,fc:45,fs:5.3,phis:[0.95,0.9,0.8],sawn:false}},
+ {id:'N32',name:'Concrete N32 (uncracked)',E:30100,G:12500,f:0,phi:0.6,rho:2400}];
+// [name, A mm², Ix 1e6 mm⁴, d, bf, tf, tw mm]
+const IS=[['150UB14.0',1780,6.66,150,75,7.0,5.0],['150UB18.0',2300,9.05,155,75,9.5,6.0],['180UB16.1',2040,10.6,173,90,7.0,4.5],['180UB18.1',2300,12.1,175,90,8.0,5.0],['180UB22.2',2820,15.3,179,90,10.0,6.0],['200UB18.2',2320,15.8,198,99,7.0,4.5],['200UB22.3',2860,21.0,202,133,7.0,5.0],['200UB25.4',3230,23.6,203,133,7.8,5.8],['200UB29.8',3820,29.1,207,134,9.6,6.3],['250UB25.7',3270,35.4,248,124,8.0,5.0],['250UB31.4',4010,44.5,252,146,8.6,6.1],['250UB37.3',4750,55.7,256,146,10.9,6.4],['310UB32.0',4080,63.2,298,149,8.0,5.5],['310UB40.4',5210,86.4,304,165,10.2,6.1],['310UB46.2',5930,100,307,166,11.8,6.7],['360UB44.7',5720,121,352,171,9.7,6.9],['360UB50.7',6470,142,356,171,11.5,7.3],['360UB56.7',7240,161,359,172,13.0,8.0],['410UB53.7',6890,188,403,178,10.9,7.6],['410UB59.7',7640,216,406,178,12.8,7.8],['460UB67.1',8550,296,454,190,12.7,8.5],['460UB74.6',9520,335,457,190,14.5,9.1],['460UB82.1',10500,372,460,191,16.0,9.9],['530UB82.0',10500,477,528,209,13.2,9.6],['530UB92.4',11800,554,533,209,15.6,10.2],['100UC14.8',1890,3.18,97,99,7.0,5.0],['150UC23.4',2980,12.6,152,152,6.8,6.1],['150UC30.0',3860,17.6,158,153,9.4,6.6],['150UC37.2',4730,22.2,162,154,11.5,8.1],['200UC46.2',5900,45.9,203,203,11.0,7.3],['200UC52.2',6660,52.8,206,204,12.5,7.9],['200UC59.5',7620,61.3,210,205,14.2,9.3],['250UC72.9',9320,114,254,254,14.2,8.6],['250UC89.5',11400,143,260,256,17.3,10.5],['150PFC',2250,8.34,150,75,9.5,6.0],['200PFC',2920,19.1,200,75,12.0,6.0],['250PFC',4520,45.1,250,90,15.0,8.0],['300PFC',5110,72.4,300,90,16.0,8.0]];
+const LIB=[];
+// minor-axis I and torsion J from plate dimensions (mm⁴)
+function plateProps(shape,d,bf,tf,tw){if(shape=='SHS'){const t=tf,i=d-2*t,Am=(d-t)**2;return{Iy:(d**4-i**4)/12,J:4*Am*Am*t/(4*(d-t))}}
+ const hw=d-2*tf,J=(2*bf*tf**3+hw*tw**3)/3;if(shape=='C'){const A=2*bf*tf+hw*tw,xc=(tf*bf*bf+hw*tw*tw/2)/A;return{Iy:2*(tf*bf**3/12+tf*bf*(bf/2-xc)**2)+hw*tw**3/12+hw*tw*(tw/2-xc)**2,J}}
+ return{Iy:2*tf*bf**3/12+hw*tw**3/12,J}}
+const rnd=(v,d)=>+v.toFixed(d);
+IS.forEach(([n,A,I,d,bf,tf,tw])=>{const shape=n.includes('PFC')?'C':'I',p=plateProps(shape,d,bf,tf,tw);LIB.push({name:n,A,I,Iy:rnd(p.Iy/1e6,3),J:rnd(p.J/1e3,1),Z:rnd(2*I*1e3/d,1),Zy:rnd(2*p.Iy/bf/1e3,1),m:rnd(A*7.85e-3,1),mat:'S300',shape,d,bf,tf,tw})});
+[[75,3],[75,5],[89,3.5],[89,5],[100,3],[100,4],[100,6],[125,4],[125,5],[150,5],[150,6],[200,6]].forEach(([b,t])=>{const i=b-2*t,A=b*b-i*i,I=(b**4-i**4)/12e6,p=plateProps('SHS',b,b,t,t);LIB.push({name:`${b}×${b}×${t} SHS`,A:rnd(A,0),I:rnd(I,2),Iy:rnd(I,2),J:rnd(p.J/1e3,1),Z:rnd(2*I*1e3/b,1),Zy:rnd(2*I*1e3/b,1),m:rnd(A*7.85e-3,1),mat:'C450',shape:'SHS',d:b,bf:b,tf:t,tw:t})});
+function rect(b,d,mat,name){const mm=MATS.find(x=>x.id==mat),t=Math.min(b,d),w=Math.max(b,d),J=t**3*w*(1/3-0.21*(t/w)*(1-t**4/(12*w**4)));
+ return{name:name||`${d}×${b} ${mm.id}`,A:b*d,I:rnd(b*d**3/12e6,3),Iy:rnd(d*b**3/12e6,3),J:rnd(J/1e3,1),Z:rnd(b*d*d/6e3,1),Zy:rnd(d*b*b/6e3,1),m:rnd(b*d*1e-6*mm.rho,1),mat,shape:'R',b,d}}
+[[90,45],[140,45],[190,45],[240,45],[290,45],[140,90],[190,90],[240,90]].forEach(([d,b])=>LIB.push(rect(b,d,'MGP10')));
+LIB.push(rect(90,240,'MGP10','2/240×45 MGP10'),rect(90,290,'MGP10','2/290×45 MGP10'),rect(125,125,'MGP10','125×125 post (MGP10 values)'),rect(90,90,'MGP10','90×90 post (MGP10 values)'));
+[[200,45],[240,45],[300,45],[360,63]].forEach(([d,b])=>LIB.push(rect(b,d,'LVL')));
+
+/* ---------- Model ---------- */
+let M,uid=1;
+const nid=()=>uid++;
+const secFromLib=n=>{const s=LIB.find(x=>x.name==n);return{id:nid(),...s}};
+function base(){uid=1;return{defl:250,tcat:2,j2:2,nodes:[],members:[],sections:[],cases:[{id:'G',name:'Dead',type:'G',sw:true},{id:'Q',name:'Live',type:'Q',sw:false}],loads:[],combos:[]}}
+const PIN=[1,1,1,0,0,0],FIX=[1,1,1,1,1,1],FREE=[0,0,0,0,0,0];
+function addNode(m,x,y,z,r){r=r||FREE;const n={id:nid(),x:rnd(x,4),y:rnd(y,4),z:rnd(z,4),r:[...r]};m.nodes.push(n);return n}
+function addMem(m,a,b,sec,o={}){const e={id:nid(),n1:a.id,n2:b.id,sec,beta:0,rel1:false,rel2:false,...o};m.members.push(e);return e}
+function stdCombos(m,roof){const has=t=>m.cases.filter(c=>c.type==t);const G=has('G'),Q=has('Q'),W=has('W');const f=(g,q,w)=>{const o={};G.forEach(c=>o[c.id]=g);Q.forEach(c=>o[c.id]=q);W.forEach(c=>o[c.id]=w);return o};const psc=roof?0:0.4,pss=0.7,psl=roof?0:0.4;
+ const c=[{name:'1.35G',type:'ULS',f:f(1.35,0,0)}];
+ if(Q.length)c.push({name:'1.2G + 1.5Q',type:'ULS',f:f(1.2,1.5,0)});
+ if(W.length){c.push({name:`1.2G + Wu${psc?' + '+psc+'Q':''}`,type:'ULS',f:f(1.2,psc,1)});c.push({name:'0.9G + Wu',type:'ULS',f:f(0.9,0,1)})}
+ c.push({name:'G (SLS)',type:'SLS',lt:true,f:f(1,0,0)});
+ if(Q.length){c.push({name:`G + ${pss}Q (short-term)`,type:'SLS',f:f(1,pss,0)});if(psl)c.push({name:`G + ${psl}Q (long-term)`,type:'SLS',lt:true,f:f(1,psl,0)})}
+ if(W.length)c.push({name:'Ws (SLS wind)',type:'SLS',f:f(0,0,0.7)});
+ m.combos=c.map(x=>({id:nid(),...x}));}
+
+/* Pergola from the "Pergola beam model" drawing: plan x along the front (left to right), y back from the front, z up. */
+function pergola(){const m=base();m.defl=250;m.meta={project:'Pergola primary beams'};
+ m.cases=[{id:'G',name:'Dead (self-weight)',type:'G',sw:true},{id:'Q',name:'Roof imposed 0.25 kPa',type:'Q',sw:false}];
+ const sB=secFromLib('240×90 MGP10'),sF=secFromLib('2/240×45 MGP10'),sR=secFromLib('240×45 MGP10'),sP=secFromLib('125×125 post (MGP10 values)');m.sections.push(sF,sB,sR,sP);
+ const H=2.4,XF=[0,0.6,4.1,6.4,8.6,10.7],XM=6.4,XR=10.7,RD=8.15,RP=4.9,MD=4.8,MY=2.4,TAIL=0.45,sp=1.06;
+ const wallAt=x=>1.0+(x-0.6)*(RD-1.0)/(XR-0.6),rearAt=x=>MD+(x-XM)*(RP-MD)/(XR-XM);
+ const RX=[];for(let i=0;i<11;i++){let x=0.05+i*sp;if(Math.abs(x-XM)<0.12)x=XM-0.1;if(x>XR-0.12)x=XR-0.1;RX.push(rnd(x,3))}
+ const key=(x,y)=>x.toFixed(3)+','+y.toFixed(3),pts={};
+ const P=(x,y,r)=>{const k=key(x,y);if(!pts[k])pts[k]=addNode(m,x,y,H,r);else if(r)pts[k].r=[...r];return pts[k]};
+ // front beam (double leaf), spans between supports, rafter crossings become internal nodes
+ const front=[0,...XF.slice(1)];front.forEach((x,i)=>P(x,0,i==1?PIN:null));RX.forEach(x=>P(x,0));
+ for(let i=0;i<front.length-1;i++)addMem(m,P(front[i],0),P(front[i+1],0),sF.id,{grp:'Front beam'});
+ // posts, pinned at the base (stirrups) and at the top (bolted brackets); the boundary wall and the fence give lateral restraint
+ const posts=[[4.1,0],[6.4,0],[8.6,0],[10.7,0],[XM,MD],[XR,RP]];
+ posts.forEach(([x,y])=>{const top=P(x,y),b=addNode(m,x,y,0,PIN);addMem(m,b,top,sP.id,{grp:'Post',rel2:true,des:{n:1,kex:1,key:1}})});
+ // middle beam, right side beam, rear beam, right bay middle beam
+ const ys=[0,MY,MD];for(let i=0;i<2;i++)addMem(m,P(XM,ys[i]),P(XM,ys[i+1]),sB.id,{grp:'Middle beam'});
+ const yr=[0,MY,RP,RD];P(XR,RD,PIN);for(let i=0;i<3;i++)addMem(m,P(XR,yr[i]),P(XR,yr[i+1]),sB.id,{grp:'Right side beam'});
+ RX.filter(x=>x>XM).forEach(x=>{P(x,MY);P(x,rearAt(x))});
+ addMem(m,P(XM,MD),P(XR,RP),sB.id,{grp:'Rear beam'});addMem(m,P(XM,MY),P(XR,MY),sB.id,{grp:'Right bay middle beam'});
+ // rafters: front tail, then spans between the beams they cross, last span to the wall (bearing on the wall)
+ RX.forEach((x,i)=>{const yw=Math.max(0.6,wallAt(x)),ysr=[0];if(x>XM){ysr.push(MY,rearAt(x))}ysr.push(yw);const tail=P(x,-TAIL),g=`Rafter ${i+1}`;
+  addMem(m,tail,P(x,0),sR.id,{grp:g});
+  for(let j=0;j<ysr.length-1;j++)addMem(m,P(x,ysr[j]),P(x,ysr[j+1],j==ysr.length-2?PIN:null),sR.id,{grp:g,des:{n:2}});
+  m.loads.push(...m.members.filter(e=>e.grp==g).map(e=>({id:nid(),case:'Q',on:'m',t:e.id,kind:'udl',dir:'Z',w:-0.27,a:0})))});
+ // beams: rafters restrain the compression edge where they cross, so the restraint segments are the bays between crossings
+ const keep=M;M=m;for(const e of m.members)if(/beam/i.test(e.grp||'')){const g=geom(e);e.des={n:internal(e,g).length+1}}M=keep;
+ stdCombos(m,true);return m}
+
+const PRESETS={
+ pergola,
+ beam(){const m=base();const s=secFromLib('250UB31.4');m.sections.push(s);const a=addNode(m,0,0,0,[1,1,1,1,0,0]),b=addNode(m,6,0,0,[0,1,1,0,0,0]);const e=addMem(m,a,b,s.id);
+  m.loads.push({id:nid(),case:'G',on:'m',t:e.id,kind:'udl',dir:'Z',w:-5,a:0},{id:nid(),case:'Q',on:'m',t:e.id,kind:'udl',dir:'Z',w:-7.5,a:0});stdCombos(m,false);return m},
+ shed(){const m=base();m.cases.push({id:'W',name:'Wind (cross)',type:'W',sw:false});const col=secFromLib('200UC46.2'),raf=secFromLib('250UB31.4'),tie=secFromLib('100×100×4 SHS');m.sections.push(col,raf,tie);
+  const fr=[];for(const y of [0,6]){const a=addNode(m,0,y,0,FIX),b=addNode(m,0,y,4),c=addNode(m,4,y,5),d=addNode(m,8,y,4),e=addNode(m,8,y,0,FIX);fr.push([a,b,c,d,e]);
+   addMem(m,a,b,col.id,{grp:'Columns'});addMem(m,d,e,col.id,{grp:'Columns'});const r1=addMem(m,b,c,raf.id,{grp:'Rafters'}),r2=addMem(m,c,d,raf.id,{grp:'Rafters'});
+   m.loads.push({id:nid(),case:'G',on:'m',t:r1.id,kind:'udl',dir:'Z',w:-1.2,a:0},{id:nid(),case:'G',on:'m',t:r2.id,kind:'udl',dir:'Z',w:-1.2,a:0},{id:nid(),case:'Q',on:'m',t:r1.id,kind:'udl',dir:'Z',w:-0.75,a:0},{id:nid(),case:'Q',on:'m',t:r2.id,kind:'udl',dir:'Z',w:-0.75,a:0})}
+  for(const i of [1,2,3])addMem(m,fr[0][i],fr[1][i],tie.id,{grp:'Ties',rel1:true,rel2:true});
+  const W=m.members.filter(e=>e.grp=='Columns'&&N0(m,e.n1).x==0);W.forEach(e=>m.loads.push({id:nid(),case:'W',on:'m',t:e.id,kind:'udl',dir:'X',w:2.4,a:0}));
+  m.loads.push({id:nid(),case:'W',on:'n',t:fr[1][1].id,kind:'point',dir:'Y',w:-3,a:0});
+  // bracing in the end bay so the frame is stable along the building
+  addMem(m,fr[0][0],fr[1][1],tie.id,{grp:'Brace',rel1:true,rel2:true});addMem(m,fr[0][4],fr[1][3],tie.id,{grp:'Brace',rel1:true,rel2:true});
+  stdCombos(m,true);m.defl=180;return m},
+ blank(){const m=base();m.sections.push(secFromLib('310UB40.4'));stdCombos(m,false);return m}};
+function N0(m,id){return m.nodes.find(n=>n.id==id)}
+
+/* ---------- Geometry ---------- */
+const N=id=>M.nodes.find(n=>n.id==id),SEC=id=>M.sections.find(s=>s.id==id)||M.sections[0],MAT=id=>MATS.find(x=>x.id==id)||MATS[0];
+const sub3=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],nrm=a=>{const l=Math.hypot(...a);return a.map(v=>v/l)},P3=n=>[n.x,n.y,n.z];
+// local axes: x along the member; for non-vertical members z points up (major-axis bending under gravity), y horizontal; vertical members: y = global Y, z = -global X; roll β about x
+function axes(a,b,beta){const d=sub3(P3(b),P3(a)),L=Math.hypot(...d);if(!(L>1e-9))return{L:0};const ex=d.map(v=>v/L);let ey;
+ if(Math.abs(ex[2])>0.999){ey=nrm(cross(ex,[1,0,0]))}else ey=nrm(cross([0,0,1],ex));let ez=cross(ex,ey);
+ if(beta){const c=Math.cos(beta*Math.PI/180),s=Math.sin(beta*Math.PI/180),y2=ey.map((v,i)=>c*v+s*ez[i]),z2=ez.map((v,i)=>-s*ey[i]+c*v);ey=y2;ez=z2}
+ return{L,ex,ey,ez}}
+function geom(e){const a=N(e.n1),b=N(e.n2);return{a,b,...axes(a,b,e.beta||0)}}
+// nodes lying on a member between its ends become internal nodes (the member is split for analysis but designed as one span)
+function internal(e,g){const out=[];for(const n of M.nodes){if(n.id==e.n1||n.id==e.n2)continue;const r=sub3(P3(n),P3(g.a)),t=dot(r,g.ex);if(t<=1e-6||t>=g.L-1e-6)continue;const off=Math.hypot(...r.map((v,i)=>v-t*g.ex[i]));if(off<1e-3)out.push({n,t})}return out.sort((p,q)=>p.t-q.t)}
+
+/* ---------- Solver: direct stiffness method, 6 DOF per node ---------- */
+function kLocal(EA,GJ,EIy,EIz,L){const k=Array.from({length:12},()=>new Float64Array(12)),L2=L*L,L3=L2*L;
+ const s=(i,j,v)=>{k[i][j]=v;k[j][i]=v};
+ s(0,0,EA/L);s(6,6,EA/L);s(0,6,-EA/L);s(3,3,GJ/L);s(9,9,GJ/L);s(3,9,-GJ/L);
+ // x-y plane (v, θz): minor axis, EIz
+ s(1,1,12*EIz/L3);s(1,5,6*EIz/L2);s(1,7,-12*EIz/L3);s(1,11,6*EIz/L2);s(5,5,4*EIz/L);s(5,7,-6*EIz/L2);s(5,11,2*EIz/L);s(7,7,12*EIz/L3);s(7,11,-6*EIz/L2);s(11,11,4*EIz/L);
+ // x-z plane (w, θy): major axis, EIy
+ s(2,2,12*EIy/L3);s(2,4,-6*EIy/L2);s(2,8,-12*EIy/L3);s(2,10,-6*EIy/L2);s(4,4,4*EIy/L);s(4,8,6*EIy/L2);s(4,10,2*EIy/L);s(8,8,12*EIy/L3);s(8,10,6*EIy/L2);s(10,10,4*EIy/L);
+ return k}
+const DIRS={X:'Global X',Y:'Global Y',Z:'Global Z',lx:'Local x',ly:'Local y',lz:'Local z',MX:'Moment about X',MY:'Moment about Y',MZ:'Moment about Z'};
+// loads on a physical member, in its local axes: udl {q:[qx,qy,qz]}, point {p:[..],a}
+function memLoads(e,g,factors){const out=[];const sec=SEC(e.sec);const loc=v=>[dot(v,g.ex),dot(v,g.ey),dot(v,g.ez)];
+ for(const cid in factors){const f=factors[cid];if(!f)continue;const cs=M.cases.find(c=>c.id==cid);
+  if(cs&&cs.sw)out.push({k:'udl',q:loc([0,0,-sec.m*9.81e-3*f])});
+  for(const l of M.loads){if(l.case!=cid||l.on!='m'||l.t!=e.id)continue;const v=l.w*f;let q;
+   if(l.dir=='X')q=loc([v,0,0]);else if(l.dir=='Y')q=loc([0,v,0]);else if(l.dir=='Z')q=loc([0,0,v]);else q=[l.dir=='lx'?v:0,l.dir=='ly'?v:0,l.dir=='lz'?v:0];
+   if(l.kind=='udl')out.push({k:'udl',q});else out.push({k:'pt',p:q,a:Math.min(Math.max(+l.a||0,0),g.L)})}}
+ return out}
+function fixedEnd(ld,L){const fe=new Float64Array(12),L2=L*L,L3=L2*L;
+ for(const q of ld){if(q.k=='udl'){const [qx,qy,qz]=q.q;fe[0]-=qx*L/2;fe[6]-=qx*L/2;fe[1]-=qy*L/2;fe[7]-=qy*L/2;fe[5]-=qy*L2/12;fe[11]+=qy*L2/12;fe[2]-=qz*L/2;fe[8]-=qz*L/2;fe[4]+=qz*L2/12;fe[10]-=qz*L2/12}
+  else{const [px,py,pz]=q.p,a=q.a,b=L-a;fe[0]-=px*b/L;fe[6]-=px*a/L;
+   fe[1]-=py*b*b*(3*a+b)/L3;fe[7]-=py*a*a*(a+3*b)/L3;fe[5]-=py*a*b*b/L2;fe[11]+=py*a*a*b/L2;
+   fe[2]-=pz*b*b*(3*a+b)/L3;fe[8]-=pz*a*a*(a+3*b)/L3;fe[4]+=pz*a*b*b/L2;fe[10]-=pz*a*a*b/L2}}
+ return fe}
+function condense(k,fe,rels){for(const r of rels){const kb=k[r][r];if(kb<=0)continue;
+  if(fe)for(let i=0;i<12;i++)if(i!=r)fe[i]-=k[i][r]*fe[r]/kb;
+  for(let i=0;i<12;i++){if(i==r)continue;const kir=k[i][r];if(!kir)continue;for(let j=0;j<12;j++)if(j!=r)k[i][j]-=kir*k[r][j]/kb}
+  for(let i=0;i<12;i++){k[i][r]=0;k[r][i]=0}if(fe)fe[r]=0}}
+// Build elements (members split at internal nodes), assemble and factor K once per model
+function build(){const nn=M.nodes.length,nd=6*nn,idx={};M.nodes.forEach((n,i)=>idx[n.id]=i);
+ const K=Array.from({length:nd},()=>new Float64Array(nd)),els=[],phys=[],conn=new Uint8Array(nn),deg={};
+ for(const e of M.members){const g=geom(e);if(!(g.L>1e-9))throw Error(`Member ${e.id} has zero length`);if(idx[e.n1]==null||idx[e.n2]==null)throw Error(`Member ${e.id} uses a missing node`);
+  const sec=SEC(e.sec),mat=MAT(sec.mat),EA=mat.E*sec.A*1e-3,EIy=mat.E*sec.I*1e-3,EIz=mat.E*(sec.Iy||sec.I)*1e-3,GJ=(mat.G||mat.E/2.6)*(sec.J||0)*1e-6;
+  const ins=internal(e,g),cuts=[{n:g.a,t:0},...ins,{n:g.b,t:g.L}],R=[g.ex,g.ey,g.ez],subs=[];
+  for(let s=0;s<cuts.length-1;s++){const L=cuts[s+1].t-cuts[s].t,k=kLocal(EA,GJ,EIy,EIz,L),rels=[];if(s==0&&e.rel1)rels.push(4,5);if(s==cuts.length-2&&e.rel2)rels.push(10,11);
+   const kc=k.map(r=>Float64Array.from(r));condense(kc,null,rels);
+   const i1=idx[cuts[s].n.id],i2=idx[cuts[s+1].n.id];conn[i1]=conn[i2]=1;const dof=[];for(let d=0;d<6;d++)dof.push(6*i1+d);for(let d=0;d<6;d++)dof.push(6*i2+d);
+   // kg = Tᵀ k T with T = blockdiag(R,R,R,R)
+   const kg=Array.from({length:12},()=>new Float64Array(12));
+   for(let I=0;I<4;I++)for(let J=0;J<4;J++){const blk=[0,1,2].map(p=>[0,1,2].map(q=>kc[3*I+p][3*J+q]));if(blk.every(r=>r.every(v=>!v)))continue;
+    for(let i=0;i<3;i++)for(let j=0;j<3;j++){let v=0;for(let p=0;p<3;p++){const rp=R[p][i];if(!rp)continue;for(let q=0;q<3;q++)v+=rp*blk[p][q]*R[q][j]}kg[3*I+i][3*J+j]=v}}
+   for(let i=0;i<12;i++)for(let j=0;j<12;j++)K[dof[i]][dof[j]]+=kg[i][j];
+   const el={e,k,kc,rels,L,x0:cuts[s].t,dof,R,EA,EIy,EIz,GJ};subs.push(el);els.push(el)}
+  phys.push({e,g,subs,sec,mat,EIy,EIz,deg});for(const c of cuts)deg[c.n.id]=(deg[c.n.id]||0)+1}
+ const fixed=new Uint8Array(nd);M.nodes.forEach((n,i)=>{for(let d=0;d<6;d++)if(n.r[d]||!conn[i])fixed[6*i+d]=1});
+ // rotations are eliminated first, so a zero pivot at a translation always means a real mechanism and one at a rotation is a free spin that can be held
+ const free=[];for(const rot of [1,0])for(let i=0;i<nd;i++)if(!fixed[i]&&((i%6)>=3)==!!rot)free.push(i);const nf=free.length;
+ const A=free.map(i=>Float64Array.from(free.map(j=>K[i][j])));let kmax=0;for(let i=0;i<nf;i++)kmax=Math.max(kmax,Math.abs(A[i][i]));
+ // LDLᵀ-style elimination without pivoting (K is symmetric positive semi-definite); a rotation with no stiffness is held, a translation with none is a mechanism
+ const held=new Uint8Array(nf);
+ for(let c=0;c<nf;c++){const piv=A[c][c];if(!(Math.abs(piv)>kmax*1e-10)){const dofg=free[c],n=M.nodes[Math.floor(dofg/6)];if(dofg%6>=3){held[c]=1;for(let j=c;j<nf;j++){A[c][j]=0;A[j][c]=0}A[c][c]=1;continue}
+   throw Error(`Unstable structure (mechanism) at node ${n.id}, ${['X','Y','Z'][dofg%6]} direction. Check supports, releases and bracing`)}
+  const rc=A[c];for(let r=c+1;r<nf;r++){const f=A[r][c]/piv;if(!f)continue;const rr=A[r];for(let j=c+1;j<nf;j++)rr[j]-=f*rc[j];rr[c]=f}}
+ return{K,idx,nd,els,phys,free,A,held,fixed}}
+function analyse(B,factors){const {K,idx,nd,phys,free,A,held}=B,nf=free.length,F=new Float64Array(nd);
+ for(const l of M.loads){if(l.on!='n')continue;const f=factors[l.case];if(!f||idx[l.t]==null)continue;const i=6*idx[l.t],d={X:0,Y:1,Z:2,MX:3,MY:4,MZ:5}[l.dir];if(d!=null)F[i+d]+=l.w*f}
+ const pl={};
+ for(const P of phys){const ld=memLoads(P.e,P.g,factors);P.ld=ld;pl[P.e.id]=[];
+  P.subs.forEach((el,si)=>{const last=si==P.subs.length-1,mine=[];for(const q of ld){if(q.k=='udl')mine.push(q);else if(q.a>=el.x0-1e-9&&(q.a<el.x0+el.L-1e-9||last))mine.push({...q,a:Math.min(Math.max(q.a-el.x0,0),el.L)})}
+   const fe=fixedEnd(mine,el.L);const k=el.k.map(r=>Float64Array.from(r));condense(k,fe,el.rels);el.fe=fe;el.ld=mine;
+   for(let I=0;I<4;I++)for(let i=0;i<3;i++){let v=0;for(let p=0;p<3;p++)v+=el.R[p][i]*fe[3*I+p];F[el.dof[3*I+i]]-=v}})}
+ const b=Float64Array.from(free.map(i=>F[i]));
+ for(let c=0;c<nf;c++){if(held[c]){b[c]=0;continue}for(let r=c+1;r<nf;r++){const f=A[r][c];if(f)b[r]-=f*b[c]}}
+ const x=new Float64Array(nf);for(let r=nf-1;r>=0;r--){if(held[r]){x[r]=0;continue}let v=b[r];const ar=A[r];for(let j=r+1;j<nf;j++)v-=ar[j]*x[j];x[r]=v/ar[r]}
+ const D=new Float64Array(nd);free.forEach((i,k)=>D[i]=x[k]);
+ const R={};M.nodes.forEach((n,i)=>{if(!n.r.some(Boolean))return;const r=[0,0,0,0,0,0];for(let d=0;d<6;d++){if(!n.r[d])continue;const q=6*i+d;let v=-F[q];const Kq=K[q];for(let j=0;j<nd;j++)if(Kq[j])v+=Kq[j]*D[j];r[d]=v}R[n.id]=r});
+ const mres={};for(const P of phys)mres[P.e.id]=stations(P,D);
+ return{D,R,mres,idx}}
+// internal forces and displacements along a physical member (local axes; My = major-axis moment, Mz = minor, both sagging-positive)
+function stations(P,D){const out=[],L=P.g.L;
+ for(const el of P.subs){const dg=el.dof.map(i=>D[i]),dl=new Float64Array(12);for(let I=0;I<4;I++)for(let p=0;p<3;p++){let v=0;for(let i=0;i<3;i++)v+=el.R[p][i]*dg[3*I+i];dl[3*I+p]=v}
+  const k=el.kc,f=Array.from(el.fe,(v,i)=>v+k[i].reduce((a,kk,j)=>a+kk*dl[j],0));
+  const Le=el.L,xs=new Set();const nst=Math.max(4,Math.round(40*Le/L));for(let i=0;i<=nst;i++)xs.add(Le*i/nst);const pts=el.ld.filter(q=>q.k=='pt');pts.forEach(q=>xs.add(q.a));
+  const X=[...xs].sort((a,b)=>a-b),seg=[];
+  const at=(x,side)=>{let Nv=-f[0],Vy=f[1],Vz=f[2],Mz=-f[5]+f[1]*x,My=f[4]+f[2]*x;for(const q of el.ld){if(q.k=='udl'){Nv-=q.q[0]*x;Vy+=q.q[1]*x;Vz+=q.q[2]*x;Mz+=q.q[1]*x*x/2;My+=q.q[2]*x*x/2}else{const past=side?q.a<=x:q.a<x;if(past){Nv-=q.p[0];Vy+=q.p[1];Vz+=q.p[2];Mz+=q.p[1]*(x-q.a);My+=q.p[2]*(x-q.a)}}}return{x,N:Nv,Vy,Vz,T:-f[3],My,Mz}};
+  for(const x of X){if(pts.some(q=>Math.abs(q.a-x)<1e-9)&&x>0&&x<Le){seg.push(at(x,false));seg.push(at(x,true))}else seg.push(at(x,x>=Le))}
+  // deflection: v'' = Mz/EIz, w'' = My/EIy, matched to end displacements
+  for(const [key,EI,i1,i2] of [['v',el.EIz,1,7],['w',el.EIy,2,8]]){const mk=key=='v'?'Mz':'My';let th=0,v=0;seg[0]['_'+key]=0;
+   for(let i=1;i<seg.length;i++){const h=seg[i].x-seg[i-1].x,k0=seg[i-1][mk]/EI,k1=seg[i][mk]/EI;v+=th*h+h*h*(2*k0+k1)/6;th+=h*(k0+k1)/2;seg[i]['_'+key]=v}
+   const vL=seg[seg.length-1]['_'+key],C1=(dl[i2]-dl[i1]-vL)/Le;for(const p of seg)p[key]=p['_'+key]+dl[i1]+C1*p.x}
+  for(const p of seg){p.u=dl[0]+(dl[6]-dl[0])*p.x/Le;p.x+=el.x0;delete p._v;delete p._w}
+  if(out.length)seg.shift();out.push(...seg);el.f=f;el.dl=dl}
+ // deflection relative to the chord of the whole member; cantilevers relative to the root tangent
+ const first=out[0],last=out[out.length-1];let rel=[0,0],relm=0,cant=null;
+ const deg=id=>P.deg[id]||0;const n1=P.g.a,n2=P.g.b;
+ if(deg(n2.id)==1&&!n2.r.some(Boolean)&&!P.e.rel1)cant=1;else if(deg(n1.id)==1&&!n1.r.some(Boolean)&&!P.e.rel2)cant=2;
+ if(!cant){for(const p of out){const t=p.x/L,rv=p.v-(first.v+(last.v-first.v)*t),rw=p.w-(first.w+(last.w-first.w)*t),m=Math.hypot(rv,rw);if(m>relm){relm=m;rel=[rv,rw]}}}
+ else{const root=cant==1?first:last,el=cant==1?P.subs[0]:P.subs[P.subs.length-1],j=cant==1?0:6,thz=el.dl[j+5],thy=-el.dl[j+4];
+  for(const p of out){const dx=p.x-root.x,rv=p.v-(root.v+thz*dx),rw=p.w-(root.w+thy*dx),m=Math.hypot(rv,rw);if(m>relm){relm=m;rel=[rv,rw]}}}
+ const ext=k=>out.reduce((a,p)=>Math.abs(p[k])>Math.abs(a)?p[k]:a,0);
+ return{L,st:out,My:ext('My'),Mz:ext('Mz'),Vy:ext('Vy'),Vz:ext('Vz'),N:ext('N'),T:ext('T'),rel:relm,relv:rel,cant:!!cant,P}}
+
+/* ---------- Results across all sets ---------- */
+let RES={},rkey='',err='',BLD=null;
+function sets(){return[...M.combos.map(c=>({key:'k'+c.id,name:c.name,type:c.type,lt:c.lt,f:c.f})),...M.cases.map(c=>({key:'c'+c.id,name:`${c.name} (${c.id})`,type:'case',f:{[c.id]:1}}))]}
+function solveAll(){RES={};err='';BLD=null;try{BLD=build()}catch(x){err=x.message}
+ for(const s of sets()){if(!BLD){RES[s.key]=null;continue}try{RES[s.key]={...analyse(BLD,s.f),set:s}}catch(x){err=x.message;RES[s.key]=null}}
+ if(!sets().some(s=>s.key==rkey))rkey=sets()[0]?.key||''}
+
+/* ---------- AS 4100:2020 steel member checks (biaxial) ---------- */
+const E_S=200000,G_S=80000,PHI=0.9;
+function geomOf(sec){if(sec.shape&&sec.d)return sec;const l=LIB.find(x=>x.name==sec.name);return l&&l.shape?l:null}
+function steelSec(sec){const mat=MAT(sec.mat);if(!/^(S|C)\d/.test(mat.id))return null;const g=geomOf(sec);if(!g||g.shape=='R')return null;const {shape,d,bf,tf,tw}=g;
+ const tmax=Math.max(tf,tw),fy=mat.id=='S300'?(tmax<=11?320:tmax<=17?300:280):mat.f,rt=Math.sqrt(fy/250);let A,Ix,Iy,Sx,Sy,J,Iw,bend,comp,Aw,Awy,dp,twv,ab,ylam;
+ if(shape=='SHS'){const t=tf,i=d-2*t;A=d*d-i*i;Ix=Iy=(d**4-i**4)/12;Sx=Sy=(d**3-i**3)/4;const Am=(d-t)**2;J=4*Am*Am*t/(4*(d-t));Iw=0;ab=-0.5;
+  bend=[{el:'Flange',b:i,t,ep:30,ey:40,uni:true},{el:'Web',b:i,t,ep:82,ey:115}];comp=[{b:i,t,ey:40,n:4}];Aw=2*i*t;Awy=Aw;dp=i;twv=t;ylam=null}
+ else{const hw=d-2*tf;A=2*bf*tf+hw*tw;Ix=(bf*d**3-(bf-tw)*hw**3)/12;Sx=bf*tf*(d-tf)+tw*hw*hw/4;J=(2*bf*tf**3+hw*tw**3)/3;Aw=d*tw;Awy=2*bf*tf;dp=hw;twv=tw;
+  if(shape=='C'){const xc=(tf*bf*bf+hw*tw*tw/2)/A;Iy=2*(tf*bf**3/12+tf*bf*(bf/2-xc)**2)+hw*tw**3/12+hw*tw*(tw/2-xc)**2;const h=d-tf;Iw=tf*bf**3*h*h/12*(3*bf*tf+2*h*tw)/(6*bf*tf+h*tw);ab=0.5;Sy=null;
+   bend=[{el:'Flange outstand',b:bf-tw,t:tf,ep:9,ey:16,uni:true},{el:'Web',b:hw,t:tw,ep:82,ey:115}];comp=[{b:bf-tw,t:tf,ey:16,n:2},{b:hw,t:tw,ey:45,n:1}];ylam=(bf-tw)/tf*rt}
+  else{Iy=2*tf*bf**3/12+hw*tw**3/12;Iw=Iy*(d-tf)**2/4;ab=0;Sy=tf*bf*bf/2+hw*tw*tw/4;
+   bend=[{el:'Flange outstand',b:(bf-tw)/2,t:tf,ep:9,ey:16,uni:true},{el:'Web',b:hw,t:tw,ep:82,ey:115}];comp=[{b:(bf-tw)/2,t:tf,ey:16,n:4},{b:hw,t:tw,ey:45,n:1}];ylam=(bf-tw)/2/tf*rt}}
+ const Zx=2*Ix/d;bend.forEach(e=>{e.le=e.b/e.t*rt;e.r=e.le/e.ey});const gv=bend.reduce((a,b)=>b.r>a.r?b:a),ls=gv.le,lsp=gv.ep,lsy=gv.ey,Zc=Math.min(Sx,1.5*Zx);
+ let Ze,cls;if(ls<=lsp){Ze=Zc;cls='Compact'}else if(ls<=lsy){Ze=Zx+(lsy-ls)/(lsy-lsp)*(Zc-Zx);cls='Non-compact'}else{Ze=gv.uni?Zx*lsy/ls:Zx*(lsy/ls)**2;cls='Slender'}
+ // minor axis: SHS as major; I-section flange outstands with stress gradient (Table 5.2, λep 9, λey 25); PFC taken as Zy (elastic)
+ const Zy=2*Iy/(shape=='SHS'?d:bf);let Zey,clsy;
+ if(shape=='SHS'){Zey=Ze;clsy=cls}else if(shape=='C'){Zey=Zy;clsy='Elastic (PFC)'}else{const Zcy=Math.min(Sy,1.5*Zy);if(ylam<=9){Zey=Zcy;clsy='Compact'}else if(ylam<=25){Zey=Zy+(25-ylam)/(25-9)*(Zcy-Zy);clsy='Non-compact'}else{Zey=Zy*(25/ylam)**2;clsy='Slender'}}
+ let Ae=A;comp.forEach(c=>{const le=c.b/c.t*rt,be=Math.min(c.b,c.b*c.ey/le);Ae-=c.n*(c.b-be)*c.t});const kf=Ae/A;
+ const wr=dp/twv*rt,av=wr>82?(82/wr)**2:1;
+ return{shape,fy,A,Ix,Iy,Zx,Zy,Sx,Sy,Ze,Zey,J,Iw,cls,clsy,gv,ls,lsp,lsy,kf,Aw,Awy,wr,av,ab,rx:Math.sqrt(Ix/A),ry:Math.sqrt(Iy/A),Ms:Ze*fy/1e6,Msy:Zey*fy/1e6,Ns:kf*A*fy/1e3,Nt:A*fy/1e3,Vv:av*0.6*fy*Aw/1e3,Vvy:0.6*fy*Awy/1e3,mat}}
+function alphaC(ln,ab){if(ln<=0)return 1;const aa=2100*(ln-13.5)/(ln*ln-15.3*ln+2050),l=ln+aa*ab;if(l<=0)return 1;const eta=Math.max(0,0.00326*(l-13.5)),q=(l/90)**2,xi=(q+1+eta)/(2*q);return Math.min(1,xi*(1-Math.sqrt(Math.max(0,1-(90/(xi*l))**2))))}
+const desDefaults=e=>({n:1,kt:1,kl:null,kr:1,kex:1,key:1,k9:1,phi:null,...(e.des||{})});
+function klAuto(e){return M.loads.some(l=>l.on=='m'&&l.t==e.id&&!['lx','MX','MY','MZ'].includes(l.dir))||M.cases.some(c=>c.sw)&&Math.abs(geom(e).ex[2])<0.9?1.4:1.0}
+function steelCheck(e,mr){if(!mr)return null;const S=steelSec(SEC(e.sec));if(!S)return null;const D=desDefaults(e),kl=D.kl==null?klAuto(e):D.kl,L=mr.L,st=mr.st;
+ const mx=k=>Math.max(0,...st.map(p=>Math.abs(p[k])));
+ const Nc=Math.max(0,...st.map(p=>-p.N)),Nt=Math.max(0,...st.map(p=>p.N)),Mx=mx('My'),My=mx('Mz'),Vx=mx('Vz'),Vy=mx('Vy'),T=mx('T');
+ const lex=D.kex*L*1e3,ley=D.key*L*1e3/D.n,lnx=lex/S.rx*Math.sqrt(S.kf*S.fy/250),lny=ley/S.ry*Math.sqrt(S.kf*S.fy/250),acx=alphaC(lnx,S.ab),acy=alphaC(lny,S.ab),Ncx=acx*S.Ns,Ncy=acy*S.Ns;
+ const Ls=L/D.n,le=D.kt*kl*D.kr*Ls*1e3,Mo=Math.sqrt((Math.PI**2*E_S*S.Iy/le**2)*(G_S*S.J+Math.PI**2*E_S*S.Iw/le**2))/1e6,rr=S.Ms/Mo,as=S.shape=='SHS'?1:Math.min(1,0.6*(Math.sqrt(rr*rr+3)-rr));
+ const Mat=x=>{for(let i=1;i<st.length;i++)if(st[i].x>=x-1e-9){const a=st[i-1],b=st[i],h=b.x-a.x;return Math.abs(h<1e-12?b.My:a.My+(b.My-a.My)*(x-a.x)/h)}return Math.abs(st[st.length-1].My)};
+ const segs=[];for(let k=0;k<D.n;k++){const x0=k*Ls,x1=(k+1)*Ls,ss=st.filter(p=>p.x>=x0-1e-9&&p.x<=x1+1e-9),Mm=Math.max(0,...ss.map(p=>Math.abs(p.My))),Mym=Math.max(0,...ss.map(p=>Math.abs(p.Mz))),M2=Mat(x0+Ls/4),M3=Mat(x0+Ls/2),M4=Mat(x0+3*Ls/4),den=Math.sqrt(M2*M2+M3*M3+M4*M4),am=den>1e-9?Math.min(2.5,1.7*Mm/den):1,Mb=Math.min(am*as*S.Ms,S.Ms);
+  segs.push({x0,x1,Mm,Mym,M2,M3,M4,am,Mb,u:Math.max(...ss.map(p=>(p.N<0?-p.N/(PHI*Ncy):0)+Math.abs(p.My)/(PHI*Mb)+Math.abs(p.Mz)/(PHI*S.Msy)))})}
+ const uSec=Math.max(...st.map(p=>Math.abs(p.N)/(PHI*(p.N<0?S.Ns:S.Nt))+Math.abs(p.My)/(PHI*S.Ms)+Math.abs(p.Mz)/(PHI*S.Msy))),uV=Math.max(Vx/(PHI*S.Vv),Vy/(PHI*S.Vvy)),uIn=Nc>0?Math.max(...st.map(p=>Math.max(0,-p.N)/(PHI*Ncx)+Math.abs(p.My)/(PHI*S.Ms)+Math.abs(p.Mz)/(PHI*S.Msy))):0,uOut=Math.max(...segs.map(s=>s.u));
+ const checks=[['Section, axial + biaxial bending','8.3.4',uSec],['Shear','5.11',uV],['Member in-plane, compression + bending','8.4.2.2, 8.4.5',uIn],['Member out-of-plane, compression + LTB + minor bending','5.6, 8.4.4.1, 8.4.5',uOut]],gov=checks.reduce((a,b)=>b[2]>a[2]?b:a);
+ return{kind:'steel',S,D,kl,L,Nc,Nt,Mx,My,Vx,Vy,T,lex,ley,lnx,lny,acx,acy,Ncx,Ncy,Ls,le,Mo,as,segs,checks,util:gov[2],gov:gov[0]}}
+/* ---------- AS 1720.1:2010 timber member checks (biaxial) ---------- */
+const K1DEF={G:0.57,Q:0.8,W:1.0,E:1.0,O:0.8};
+const caseK1=c=>c.k1!=null&&c.k1!==''?+c.k1:K1DEF[c.type]??0.8;
+function k1For(set){let k=0;for(const id in set.f){if(!(set.f[id]>0))continue;const c=M.cases.find(x=>x.id==id);if(c)k=Math.max(k,caseK1(c))}return k||0.57}
+const isLT=set=>set.lt!=null?!!set.lt:/long|^G \(SLS\)$/i.test(set.name);
+const k12f=x=>x<=10?1:x<=20?1.5-0.05*x:200/(x*x);
+function timberSec(sec){const mat=MAT(sec.mat);if(!mat.tim)return null;const g=geomOf(sec);let b,d;if(g&&g.shape=='R'){b=g.b;d=g.d}else{d=6*sec.Z*1e3/sec.A;b=sec.A/d}return{b,d,A:b*d,Z:b*d*d/6,Zy:d*b*b/6,mat,T:mat.tim}}
+function timberCheck(e,mr,set){const S=timberSec(SEC(e.sec));if(!S||!mr)return null;const {b,d,A,Z,Zy,T}=S,D=desDefaults(e),cat=M.tcat||2,phi=D.phi!=null?D.phi:T.phis[cat-1],k1=k1For(set),k9=D.k9??1,L=mr.L,st=mr.st,r=0.25;
+ const mx=k=>Math.max(0,...st.map(p=>Math.abs(p[k])));
+ const Nc=Math.max(0,...st.map(p=>-p.N)),Nt=Math.max(0,...st.map(p=>p.N)),Mx=mx('My'),My=mx('Mz'),Vx=mx('Vz'),Vy=mx('Vy'),T_=mx('T');
+ const k11=T.sawn&&d>300?Math.pow(300/d,0.167):1,Lay=L*1e3/D.n,S1=1.25*(d/b)*Math.sqrt(Lay/d),rb=14.71*Math.pow(S.mat.E/T.fb,-0.48)*Math.pow(r,-0.061),k12b=k12f(rb*S1);
+ const Md=phi*k1*k9*k11*k12b*T.fb*Z/1e6,Mdy=phi*k1*k9*(T.sawn&&b>300?Math.pow(300/b,0.167):1)*T.fb*Zy/1e6,Vd=phi*k1*T.fs*(2/3)*A/1e3;
+ const S2=D.kex*L*1e3/d,S3=D.key*Lay/b,rc=11.39*Math.pow(S.mat.E/T.fc,-0.408)*Math.pow(r,-0.074),k12x=k12f(rc*S2),k12y=k12f(rc*S3),Ncx=phi*k1*k12x*T.fc*A/1e3,Ncy=phi*k1*k12y*T.fc*A/1e3,Ntd=phi*k1*k11*T.ft*A/1e3;
+ const ub=p=>Math.abs(p.My)/Md+Math.abs(p.Mz)/Mdy,um=Math.max(...st.map(ub));
+ const checks=[['Bending (biaxial, linear sum)','3.2.1.1',um],['Shear','3.2.5',Math.max(Vx,Vy)/Vd],['Compression + bending, Eq 3.5(1)','3.5.1',Nc>0?Math.max(...st.map(p=>ub(p)**2+Math.max(0,-p.N)/Ncx)):0],['Compression + bending, Eq 3.5(2)','3.5.1',Nc>0?Math.max(...st.map(p=>ub(p)+Math.max(0,-p.N)/Ncy)):0],['Tension + bending','3.5.2',Nt>0?Math.max(...st.map(p=>ub(p)+Math.max(0,p.N)/Ntd)):0]],gov=checks.reduce((a,c)=>c[2]>a[2]?c:a);
+ return{kind:'timber',S,T,D,cat,phi,k1,k9,k11,L,Lay,S1,rb,k12b,Md,Mdy,Vd,S2,S3,rc,k12x,k12y,Ncx,Ncy,Ntd,Nc,Nt,Mx,My,Vx,Vy,Tq:T_,checks,util:gov[2],gov:gov[0]}}
+const designCheck=(e,mr,set)=>steelCheck(e,mr)||timberCheck(e,mr,set);
+function envelope(){const env={};for(const e of M.members){const g=geom(e);env[e.id]={u:0,uSet:'',uKey:'',uChk:'',kind:'',dl:0,dlSet:'',dlKey:'',span:g.L,cant:false,j2:false,T:0}}
+ for(const k in RES){const r=RES[k];if(!r)continue;for(const e of M.members){const mr=r.mres[e.id];if(!mr)continue;const o=env[e.id],tim=!!mr.P.mat.tim;
+  if(r.set.type=='ULS'){o.T=Math.max(o.T,Math.abs(mr.T));const sc=designCheck(e,mr,r.set);let u,chk;if(sc){o.kind=sc.kind;u=sc.util;chk=sc.gov}else{const sec=mr.P.sec,mat=mr.P.mat;if(!(mat.f>0))continue;u=0;for(const p of mr.st)u=Math.max(u,(Math.abs(p.N)*1e3/sec.A+Math.abs(p.My)*1e3/sec.Z+Math.abs(p.Mz)*1e3/(sec.Zy||sec.Z))/(mat.phi*mat.f));chk='Elastic stress (indicative)'}if(u>o.u||!o.uKey){o.u=u;o.uSet=r.set.name;o.uKey=k;o.uChk=chk}}
+  if(r.set.type=='SLS'){const lt=tim&&isLT(r.set),dl=mr.rel*(lt?(M.j2||2):1);if(Math.abs(dl)>Math.abs(o.dl)){o.dl=dl;o.dlSet=r.set.name+(lt?` × j2 ${M.j2||2}`:'');o.dlKey=k;o.cant=mr.cant;o.j2=lt}}}}
+ return env}
+const spanRatio=o=>o.dl?(o.cant?2:1)*o.span/Math.abs(o.dl):Infinity;
+
+/* ---------- Canvas & view ---------- */
+const $=id=>document.getElementById(id);
+const cv=$('cv'),stage=$('stage');let ctx=cv.getContext('2d');
+let V={yaw:-32,pitch:26,s:40,ox:0,oy:0},W=0,H=0,tool='select',sel=null,hover=null,pend=null,diag='none',dscale=1,C={},FORCE=false,undoStack=[];
+function colors(){if(FORCE){C={ink:'#15191d',mute:'#5d6870',line:'#d9dde0',grid:'#e6e9e3',paper:'#ffffff',load:'#d2361e',res:'#1f5fbf',resfill:'rgba(31,95,191,.16)',def:'#c2127a',sup:'#0b6e5a',sel:'#e09600',ok:'#0b7a43',warn:'#b86e00',bad:'#c1271a'};return}
+ const p=$('probe');for(const n of['ink','mute','line','grid','paper','load','res','resfill','def','sup','sel','ok','warn','bad']){p.style.color=`var(--${n})`;C[n]=getComputedStyle(p).color}}
+function basis(){const y=V.yaw*Math.PI/180,t=V.pitch*Math.PI/180;return{r:[Math.cos(y),Math.sin(y),0],u:[-Math.sin(y)*Math.sin(t),Math.cos(y)*Math.sin(t),Math.cos(t)]}}
+let BS=basis();
+const prj=p=>[V.ox+V.s*dot(p,BS.r),V.oy-V.s*dot(p,BS.u)];
+function resize(){const r=stage.getBoundingClientRect(),d=devicePixelRatio||1;W=r.width;H=r.height;cv.width=Math.round(W*d);cv.height=Math.round(H*d);ctx.setTransform(d,0,0,d,0,0);draw()}
+function fit(top=96,pad=40){BS=basis();if(!M.nodes.length){V.ox=W/2;V.oy=H/2;V.s=40;return draw()}
+ const xs=M.nodes.map(n=>dot(P3(n),BS.r)),ys=M.nodes.map(n=>dot(P3(n),BS.u));let x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+ const w=Math.max(x1-x0,0.5),h=Math.max(y1-y0,0.5);V.s=Math.max(4,Math.min((W-2*pad)/w,(H-top-pad-20)/h,400));V.ox=W/2-V.s*(x0+x1)/2;V.oy=top+(H-top-pad)/2+V.s*(y0+y1)/2-10;draw()}
+const VIEWS={iso:[-32,26],front:[0,0],side:[90,0],plan:[0,90]};
+function setView(k){[V.yaw,V.pitch]=VIEWS[k];document.querySelectorAll('#views button').forEach(b=>b.classList.toggle('on',b.dataset.v==k));fit()}
+function arrow(x1,y1,x2,y2,col,w=1.5){ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();const a=Math.atan2(y2-y1,x2-x1),h=6.5;ctx.beginPath();ctx.moveTo(x2,y2);ctx.lineTo(x2-h*Math.cos(a-.42),y2-h*Math.sin(a-.42));ctx.lineTo(x2-h*Math.cos(a+.42),y2-h*Math.sin(a+.42));ctx.fill()}
+let placed=[];
+function label(t,x,y,col,al='center',bl='middle',bold,force){ctx.font=`${bold?600:500} 12px "IBM Plex Sans",system-ui,sans-serif`;const w=ctx.measureText(t).width+6,h=15;let lx=al=='center'?x-w/2:al=='left'?x-3:x-w+3,ly=bl=='middle'?y-h/2:bl=='bottom'?y-h:y;
+ if(!force&&placed.some(r=>lx<r[0]+r[2]&&lx+w>r[0]&&ly<r[1]+r[3]&&ly+h>r[1]))return false;placed.push([lx,ly,w,h]);
+ ctx.textAlign=al;ctx.textBaseline=bl;ctx.lineWidth=4;ctx.strokeStyle=C.paper;ctx.strokeText(t,x,y);ctx.fillStyle=col;ctx.fillText(t,x,y);return true}
+const f2=(v,d=2)=>(Math.abs(v)<5e-13?0:v).toFixed(d);
+const num=(v,d=2)=>Number.isFinite(v)?f2(v,d):'–';
+function modelSize(){if(!M.nodes.length)return 1;const ax=k=>{const v=M.nodes.map(n=>n[k]);return Math.max(...v)-Math.min(...v)};return Math.max(ax('x'),ax('y'),ax('z'),1)}
+const supName=r=>{const s=r.map(Number).join('');return({'000000':'','111000':'Pinned','111111':'Fixed','001000':'Vertical roller','111100':'Pinned + torsion'})[s]??'Custom'};
+function drawSupport(n){const [X,Y]=prj(P3(n)),r=n.r;if(!r.some(Boolean))return;ctx.strokeStyle=C.sup;ctx.fillStyle=C.sup;ctx.lineWidth=1.6;
+ const rot=r[3]&&r[4]&&r[5];if(rot){ctx.fillRect(X-6,Y-6,12,12);return}
+ ctx.beginPath();ctx.moveTo(X,Y);ctx.lineTo(X-7,Y+11);ctx.lineTo(X+7,Y+11);ctx.closePath();if(r[0]&&r[1])ctx.fill();else ctx.stroke();ctx.beginPath();ctx.moveTo(X-10,Y+13.5);ctx.lineTo(X+10,Y+13.5);ctx.stroke()}
+function curSet(){return RES[rkey]?.set||sets().find(s=>s.key==rkey)}
+function draw(){if(!W)return;colors();BS=basis();placed=[];ctx.fillStyle=C.paper;ctx.fillRect(0,0,W,H);
+ const r=RES[rkey],env=diag=='U'?envelope():null;
+ // ground grid under the model
+ if(M.nodes.length){const xs=M.nodes.map(n=>n.x),ys=M.nodes.map(n=>n.y),z0=Math.min(...M.nodes.map(n=>n.z)),sp=modelSize()>30?5:1;const gx0=Math.floor(Math.min(...xs)/sp)*sp-sp,gx1=Math.ceil(Math.max(...xs)/sp)*sp+sp,gy0=Math.floor(Math.min(...ys)/sp)*sp-sp,gy1=Math.ceil(Math.max(...ys)/sp)*sp+sp;
+  ctx.strokeStyle=C.grid;ctx.lineWidth=1;ctx.beginPath();for(let x=gx0;x<=gx1+1e-9;x+=sp){const a=prj([x,gy0,z0]),b=prj([x,gy1,z0]);ctx.moveTo(...a);ctx.lineTo(...b)}for(let y=gy0;y<=gy1+1e-9;y+=sp){const a=prj([gx0,y,z0]),b=prj([gx1,y,z0]);ctx.moveTo(...a);ctx.lineTo(...b)}ctx.stroke()}
+ // axes triad
+ {const o=[34,H-(H<500?40:46)];const ax=[[[1,0,0],'X'],[[0,1,0],'Y'],[[0,0,1],'Z']];ctx.lineWidth=1.5;for(const [v,t] of ax){const e=[o[0]+22*dot(v,BS.r),o[1]-22*dot(v,BS.u)];if(Math.hypot(e[0]-o[0],e[1]-o[1])<3)continue;arrow(o[0],o[1],e[0],e[1],C.mute,1.3);label(t,e[0]+(e[0]-o[0])*0.35,e[1]+(e[1]-o[1])*0.35,C.mute,'center','middle',true,true)}}
+ const deformed=diag=='D'&&r,dsz=modelSize();let dk=0;
+ if(deformed){let mx=0;for(const e of M.members)for(const p of r.mres[e.id].st)mx=Math.max(mx,Math.hypot(p.u,p.v,p.w));dk=mx>1e-12?0.08*dsz/mx*dscale:0}
+ // members
+ for(const e of M.members){const g=geom(e);if(!(g.L>0))continue;const a=prj(P3(g.a)),b=prj(P3(g.b));let col=C.ink,w=2;
+  if(env){const u=env[e.id].u;col=u>1?C.bad:u>0.7?C.warn:C.ok;w=3.4}
+  if(deformed){col=C.mute;w=1}
+  if(hover&&hover.t=='m'&&hover.id==e.id)w+=1.5;if(sel&&sel.t=='m'&&sel.id==e.id){ctx.strokeStyle=C.sel;ctx.lineWidth=w+5;ctx.globalAlpha=.55;ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();ctx.globalAlpha=1}
+  ctx.strokeStyle=col;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke()}
+ if(env){const mx=Math.max(...M.members.map(e=>env[e.id].u));const list=[...M.members].sort((p,q)=>env[q.id].u-env[p.id].u);for(const e of list){const u=env[e.id].u;if(u<0.3*mx&&u<0.9)continue;const g=geom(e),m=prj(g.a?[0,1,2].map(i=>(P3(g.a)[i]+P3(g.b)[i])/2):[0,0,0]);label(u.toFixed(2),m[0],m[1]-9,u>1?C.bad:C.ink,'center','middle',true)}}
+ // nodes and supports
+ for(const n of M.nodes){const [X,Y]=prj(P3(n));drawSupport(n);const s=(sel&&sel.t=='n'&&sel.id==n.id)||(pend&&pend.id==n.id);ctx.fillStyle=s?C.sel:C.ink;ctx.beginPath();ctx.arc(X,Y,s?5:(hover&&hover.t=='n'&&hover.id==n.id)?4:2.4,0,7);ctx.fill()}
+ if(!r&&err){showErr(err);return}showErr('');
+ if(diag=='none')drawLoads(curSet()?.f||{});
+ else if(deformed){ctx.strokeStyle=C.def;ctx.lineWidth=2;let best=null;
+  for(const e of M.members){const g=geom(e),mr=r.mres[e.id];ctx.beginPath();mr.st.forEach((p,i)=>{const q=[0,1,2].map(k=>g.a[['x','y','z'][k]]+g.ex[k]*p.x+(g.ex[k]*p.u+g.ey[k]*p.v+g.ez[k]*p.w)*dk),s=prj(q);i?ctx.lineTo(...s):ctx.moveTo(...s)});ctx.stroke()}
+  for(const n of M.nodes){const i=r.idx[n.id],d=[r.D[6*i],r.D[6*i+1],r.D[6*i+2]],m=Math.hypot(...d);if(!best||m>best.m)best={n,d,m}}
+  if(best&&best.m>0){const q=[0,1,2].map(k=>P3(best.n)[k]+best.d[k]*dk),s=prj(q);ctx.fillStyle=C.def;ctx.beginPath();ctx.arc(s[0],s[1],3.5,0,7);ctx.fill();label(`${f2(best.m*1e3,1)} mm at node ${best.n.id}`,s[0]+8,s[1]-8,C.def,'left','bottom',true,true)}}
+ else if(diag!='U'&&r){const key=diag,dirv={My:g=>g.ez.map(v=>-v),Mz:g=>g.ey.map(v=>-v),Vz:g=>g.ez,Vy:g=>g.ey,N:g=>g.ez,T:g=>g.ez}[key];let mx=0;for(const e of M.members)for(const p of r.mres[e.id].st)mx=Math.max(mx,Math.abs(p[key]));
+  const k=mx>1e-9?0.09*dsz/mx*dscale:0,peaks=[];
+  for(const e of M.members){const g=geom(e),mr=r.mres[e.id],dv=dirv(g),base=x=>[0,1,2].map(i=>P3(g.a)[i]+g.ex[i]*x);
+   ctx.beginPath();const b0=prj(base(0));ctx.moveTo(...b0);let pk=null;
+   for(const p of mr.st){const s=prj(base(p.x).map((v,i)=>v+dv[i]*p[key]*k));ctx.lineTo(...s);if(!pk||Math.abs(p[key])>Math.abs(pk.v))pk={v:p[key],s}}
+   ctx.lineTo(...prj(base(g.L)));ctx.closePath();ctx.fillStyle=C.resfill;ctx.fill();ctx.strokeStyle=C.res;ctx.lineWidth=1.3;ctx.stroke();if(pk)peaks.push(pk)}
+  peaks.sort((a,b)=>Math.abs(b.v)-Math.abs(a.v));for(const p of peaks){if(Math.abs(p.v)<0.25*mx||Math.abs(p.v)<1e-6)break;label(f2(p.v,Math.abs(p.v)<10?2:1),p.s[0],p.s[1]-8,C.res,'center','middle',true)}}
+ if(pend){const [X,Y]=prj(P3(N(pend.id)));ctx.strokeStyle=C.sel;ctx.setLineDash([5,4]);ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(X,Y,9,0,7);ctx.stroke();ctx.setLineDash([])}}
+function drawLoads(f){const col=C.load,L=26;const tag=new Set();
+ const screenDir=v=>{const x=V.s*dot(v,BS.r),y=-V.s*dot(v,BS.u),m=Math.hypot(x,y);return m<1e-9*V.s?null:[x/m,y/m]};
+ for(const l of M.loads){const fac=f[l.case];if(!fac)continue;const v=l.w*fac;if(!v)continue;
+  const unit=l.kind=='udl'&&l.on=='m'?'kN/m':['MX','MY','MZ'].includes(l.dir)?'kNm':'kN';
+  if(['MX','MY','MZ'].includes(l.dir)){const n=N(l.t);if(!n)continue;const [X,Y]=prj(P3(n));ctx.strokeStyle=col;ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(X,Y,13,-2.4,1.6);ctx.stroke();label(`${l.dir[1]} ${f2(v,1)} ${unit}`,X+16,Y-12,col,'left','middle');continue}
+  let gdir;const g=l.on=='m'?geom(MEMS(l.t)):null;
+  if(l.dir=='X')gdir=[1,0,0];else if(l.dir=='Y')gdir=[0,1,0];else if(l.dir=='Z')gdir=[0,0,1];else if(g)gdir=g[{lx:'ex',ly:'ey',lz:'ez'}[l.dir]];else continue;
+  const sd=screenDir(gdir.map(c=>c*Math.sign(v)));if(!sd)continue;
+  if(l.on=='n'){const n=N(l.t);if(!n)continue;const [X,Y]=prj(P3(n));arrow(X-sd[0]*36,Y-sd[1]*36,X-sd[0]*3,Y-sd[1]*3,col,1.8);label(`${f2(Math.abs(v),1)} ${unit}`,X-sd[0]*42,Y-sd[1]*42,col,'center','middle');continue}
+  if(!g||!(g.L>0))continue;const pa=P3(g.a);
+  if(l.kind=='udl'){const nA=Math.max(3,Math.min(9,Math.round(g.L*V.s/45)));let tail=[];for(let i=0;i<=nA;i++){const p=prj(pa.map((c,k)=>c+g.ex[k]*g.L*i/nA));arrow(p[0]-sd[0]*L,p[1]-sd[1]*L,p[0]-sd[0]*2,p[1]-sd[1]*2,col,1.1);tail.push([p[0]-sd[0]*L,p[1]-sd[1]*L])}
+   ctx.strokeStyle=col;ctx.lineWidth=1.1;ctx.beginPath();tail.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.stroke();const key=l.case+f2(v,2);const m=tail[Math.floor(tail.length/2)];if(!tag.has(key)||M.loads.length<30){if(label(`${f2(Math.abs(v),2)} ${unit}`,m[0]-sd[0]*9,m[1]-sd[1]*9,col,'center','middle'))tag.add(key)}}
+  else{const p=prj(pa.map((c,k)=>c+g.ex[k]*l.a));arrow(p[0]-sd[0]*36,p[1]-sd[1]*36,p[0]-sd[0]*2,p[1]-sd[1]*2,col,1.8);label(`${f2(Math.abs(v),1)} ${unit}`,p[0]-sd[0]*42,p[1]-sd[1]*42,col,'center','middle')}}}
+const MEMS=id=>M.members.find(e=>e.id==id);
+function hit(X,Y){let best=null,bd=11;for(const n of M.nodes){const [x,y]=prj(P3(n)),d=Math.hypot(x-X,y-Y);if(d<bd){bd=d;best={t:'n',id:n.id}}}if(best)return best;bd=8;
+ for(const e of M.members){const g=geom(e);if(!(g.L>0))continue;const [x1,y1]=prj(P3(g.a)),[x2,y2]=prj(P3(g.b)),dx=x2-x1,dy=y2-y1,l2=dx*dx+dy*dy;const t=l2?Math.max(0,Math.min(1,((X-x1)*dx+(Y-y1)*dy)/l2)):0,d=Math.hypot(X-x1-t*dx,Y-y1-t*dy);if(d<bd){bd=d;best={t:'m',id:e.id}}}return best}
+
+/* ---------- Interaction ---------- */
+function commit(fn){undoStack.push(JSON.stringify({M,uid}));if(undoStack.length>80)undoStack.shift();fn();changed()}
+function changed(){solveAll();fillSets();draw();renderHud();renderPane();try{localStorage.setItem('frame3d',JSON.stringify({M,uid}))}catch(_){}}
+const ptrs=new Map();let drag=null;
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,[e.offsetX,e.offsetY]);
+ if(ptrs.size==2){const [a,b]=[...ptrs.values()];drag={pinch:Math.hypot(a[0]-b[0],a[1]-b[1]),mid:[(a[0]+b[0])/2,(a[1]+b[1])/2],moved:true};return}
+ drag={x:e.offsetX,y:e.offsetY,pan:e.shiftKey||e.button==1||e.button==2,moved:false}});
+cv.addEventListener('pointermove',e=>{const X=e.offsetX,Y=e.offsetY;if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,[X,Y]);
+ if(drag&&drag.pinch&&ptrs.size==2){const [a,b]=[...ptrs.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]),mid=[(a[0]+b[0])/2,(a[1]+b[1])/2];zoomAt(mid[0],mid[1],d/drag.pinch,false);V.ox+=mid[0]-drag.mid[0];V.oy+=mid[1]-drag.mid[1];drag.pinch=d;drag.mid=mid;draw();return}
+ if(drag&&!drag.pinch){const dx=X-drag.x,dy=Y-drag.y;if(!drag.moved&&Math.hypot(dx,dy)<4)return;drag.moved=true;
+  if(drag.pan){V.ox+=dx;V.oy+=dy}else orbit(dx,dy);drag.x=X;drag.y=Y;draw();return}
+ const h=hit(X,Y);if(JSON.stringify(h)!=JSON.stringify(hover)){hover=h;cv.style.cursor=h?'pointer':'grab';draw()}});
+function orbit(dx,dy){const cx=W/2,cy=H/2;const c=unprojCenter(cx,cy);V.yaw-=dx*0.4;V.pitch=Math.max(-5,Math.min(90,V.pitch+dy*0.4));BS=basis();const s=prj(c);V.ox+=cx-s[0];V.oy+=cy-s[1];document.querySelectorAll('#views button').forEach(b=>b.classList.remove('on'))}
+// the model point that sits under the screen centre, at the model's mid depth, so orbiting turns about it
+function unprojCenter(X,Y){if(!M.nodes.length)return[0,0,0];const c=[0,1,2].map(k=>M.nodes.reduce((a,n)=>a+P3(n)[k],0)/M.nodes.length);const a=(X-V.ox)/V.s,b=(V.oy-Y)/V.s,d=cross(BS.r,BS.u),t=dot(c,d);return[0,1,2].map(k=>BS.r[k]*a+BS.u[k]*b+d[k]*t)}
+cv.addEventListener('pointerup',e=>{ptrs.delete(e.pointerId);const d=drag;if(ptrs.size==0)drag=null;if(!d||d.moved||d.pinch)return;const h=hit(e.offsetX,e.offsetY);
+ if(tool=='member'){if(!h||h.t!='n'){pend=null;draw();return}if(!pend){pend={id:h.id};draw();return}if(pend.id==h.id){pend=null;draw();return}
+  const a=pend.id,b=h.id;if(M.members.some(m=>(m.n1==a&&m.n2==b)||(m.n1==b&&m.n2==a))){pend={id:b};draw();return}
+  commit(()=>{const e=addMem(M,N(a),N(b),lastSec());sel={t:'m',id:e.id}});pend={id:b};draw();return}
+ sel=h;tab='model';renderPane();draw()});
+cv.addEventListener('pointercancel',e=>{ptrs.delete(e.pointerId);drag=null});
+cv.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.offsetX,e.offsetY,Math.exp(-e.deltaY*0.0015))},{passive:false});
+function zoomAt(X,Y,f,redraw=true){const ns=Math.min(Math.max(V.s*f,2),2000);f=ns/V.s;V.ox=X-(X-V.ox)*f;V.oy=Y-(Y-V.oy)*f;V.s=ns;if(redraw)draw()}
+$('zin').onclick=()=>zoomAt(W/2,H/2,1.25);$('zout').onclick=()=>zoomAt(W/2,H/2,0.8);$('fit').onclick=()=>fit();
+function lastSec(){const e=M.members[M.members.length-1];return e?e.sec:M.sections[0]?.id}
+function del(){if(!sel)return;commit(()=>{if(sel.t=='n'){const ids=M.members.filter(e=>e.n1==sel.id||e.n2==sel.id).map(e=>e.id);M.members=M.members.filter(e=>!ids.includes(e.id));M.nodes=M.nodes.filter(n=>n.id!=sel.id);M.loads=M.loads.filter(l=>!(l.on=='n'&&l.t==sel.id)&&!(l.on=='m'&&ids.includes(l.t)))}else{M.members=M.members.filter(e=>e.id!=sel.id);M.loads=M.loads.filter(l=>!(l.on=='m'&&l.t==sel.id))}sel=null})}
+function undo(){const s=undoStack.pop();if(!s)return;const o=JSON.parse(s);M=o.M;uid=o.uid;sel=null;pend=null;changed()}
+addEventListener('keydown',e=>{if(e.target.closest('input,select,textarea'))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()=='z'){e.preventDefault();undo();return}
+ if(e.key=='Delete'||e.key=='Backspace'){e.preventDefault();del()}else if(e.key=='Escape'){pend=null;sel=null;draw();renderPane()}else if(e.key=='v')setTool('select');else if(e.key=='m')setTool('member')});
+function setTool(t){tool=t;pend=null;document.querySelectorAll('#tools button').forEach(b=>b.classList.toggle('on',b.dataset.t==t));$('status').textContent=t=='member'?'Click a node, then another node, to join them with a member. Esc to stop.':'Drag to orbit · Shift-drag or right-drag to pan · scroll or pinch to zoom · click to select';draw()}
+document.querySelectorAll('#tools button').forEach(b=>b.onclick=()=>setTool(b.dataset.t));
+document.querySelectorAll('#views button').forEach(b=>b.onclick=()=>setView(b.dataset.v));
+$('undo').onclick=undo;
+$('diag').onchange=e=>{diag=e.target.value;dscale=1;renderHud();draw()};
+$('rset').onchange=e=>{rkey=e.target.value;draw();renderHud();renderPane()};
+$('preset').onchange=e=>{const v=e.target.value;e.target.value='';if(!v)return;commit(()=>{M=PRESETS[v]()});sel=null;pickULS();setView('iso')};
+$('openB').onclick=()=>$('openF').click();
+$('openF').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const o=JSON.parse(await f.text());const m=o.M||o;if(!Array.isArray(m.nodes)||m.nodes.some(n=>!Array.isArray(n.r)||n.r.length!=6))throw 0;commit(()=>{M=m;uid=o.uid||Math.max(0,...[...m.nodes,...m.members,...m.sections,...m.loads,...m.combos].map(x=>+x.id||0))+1});setView('iso')}catch(_){showErr('That file is not a Frame 3D model')}e.target.value=''};
+let DL=null;try{window.claude?.use?.('downloads').then(d=>{DL=d}).catch(()=>{})}catch(_){}
+function saveBlob(name,blob){if(DL){DL.save({filename:name,data:blob}).catch(e=>{if(e&&e.code!='declined')showErr('Could not save the file here')});return}const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click()}
+$('saveB').onclick=()=>saveBlob('frame3d-model.json',new Blob([JSON.stringify({M,uid},null,1)],{type:'application/json'}));
+function showErr(t){const el=$('err');el.textContent=t;el.hidden=!t}
+
+/* ---------- HUD ---------- */
+const DIAGN={none:'Model and loads',My:'Moment, major axis (kNm)',Mz:'Moment, minor axis (kNm)',Vz:'Shear, major axis (kN)',Vy:'Shear, minor axis (kN)',N:'Axial force (kN, tension +)',T:'Torsion (kNm)',D:'Deflected shape',U:'Design ratio, ULS envelope'};
+function renderHud(){const s=curSet();let h=`<div class="chip"><b>${esc(s?s.name:'No result set')}</b> · ${DIAGN[diag]}${['none','U'].includes(diag)?'':`<button data-sc="0.5" aria-label="Smaller diagram">−</button><button data-sc="2" aria-label="Larger diagram">+</button>`}</div>`;
+ if(diag=='U')h+=`<div class="chip"><span class="ok">■</span> ≤ 0.7 <span class="warn">■</span> ≤ 1.0 <span class="bad">■</span> &gt; 1.0</div>`;
+ if(tool=='member')h+=`<div class="chip">Section for new members: <b>${esc(SEC(lastSec())?.name||'–')}</b></div>`;
+ const hd=$('hud');hd.innerHTML=h;hd.querySelectorAll('[data-sc]').forEach(b=>b.onclick=()=>{dscale*=+b.dataset.sc;draw()})}
+function fillSets(){const sel=$('rset'),ss=sets();sel.innerHTML=`<optgroup label="Combinations">${ss.filter(s=>s.type!='case').map(s=>`<option value="${s.key}">${esc(s.name)} · ${s.type}</option>`).join('')}</optgroup><optgroup label="Load cases">${ss.filter(s=>s.type=='case').map(s=>`<option value="${s.key}">${esc(s.name)}</option>`).join('')}</optgroup>`;sel.value=rkey}
+function pickULS(){const c=M.combos.find(c=>c.type=='ULS'&&Object.values(c.f).filter(Boolean).length>1)||M.combos[0];if(c)rkey='k'+c.id;fillSets();renderHud();renderPane()}
+
+/* ---------- Panel ---------- */
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let tab='model';
+const opts=(list,v)=>list.map(([k,t])=>`<option value="${esc(k)}"${k==v?' selected':''}>${esc(t)}</option>`).join('');
+const secOpts=v=>opts(M.sections.map(s=>[s.id,s.name]),v),caseOpts=v=>opts(M.cases.map(c=>[c.id,`${c.id} · ${c.name}`]),v),nodeOpts=v=>opts(M.nodes.map(n=>[n.id,`${n.id} (${n.x}, ${n.y}, ${n.z})`]),v);
+const ratio=u=>`<span class="${u>1?'bad':u>0.7?'warn':'ok'}">${num(u,2)}</span>`;
+function renderPane(){document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.p==tab));const p=$('pane');const y=p.scrollTop;p.innerHTML=({model:paneModel,loads:paneLoads,sections:paneSections,results:paneResults})[tab]();bindPane(p);p.scrollTop=y}
+let LF={case:'Q',kind:'udl',dir:'Z',w:-1,a:0};
+function loadForm(on){const dirs=on=='n'?['X','Y','Z','MX','MY','MZ']:['X','Y','Z','lx','ly','lz'];if(!dirs.includes(LF.dir))LF.dir='Z';if(!M.cases.some(c=>c.id==LF.case))LF.case=M.cases[0]?.id;
+ return`<div class="row"><select data-lf="case" aria-label="Load case">${caseOpts(LF.case)}</select>${on=='m'?`<select data-lf="kind" aria-label="Load type">${opts([['udl','UDL'],['point','Point']],LF.kind)}</select>`:''}<select data-lf="dir" aria-label="Direction">${opts(dirs.map(d=>[d,DIRS[d]]),LF.dir)}</select><label>Value<input type="number" step="0.1" data-lf="w" value="${LF.w}" aria-label="Value"></label>${on=='m'&&LF.kind=='point'?`<label>at<input type="number" step="0.1" data-lf="a" value="${LF.a}" style="width:4.5em" aria-label="Distance from start"> m</label>`:''}<button data-act="addload">Add load</button></div>`}
+function loadList(ls){if(!ls.length)return'<p class="note">No loads here.</p>';return`<div class="scroll"><table><tr><th>Case</th><th>Type</th><th>Dir</th><th>Value</th><th></th></tr>${ls.map(l=>`<tr><td>${esc(l.case)}</td><td>${['MX','MY','MZ'].includes(l.dir)?'Moment':l.kind=='udl'?'UDL':'Point'}${l.on=='m'&&l.kind=='point'?' @ '+l.a+' m':''}</td><td>${l.dir}</td><td><input type="number" step="0.1" data-l="${l.id}" data-k="w" value="${l.w}"></td><td><button class="x" data-dl="${l.id}" aria-label="Delete load">✕</button></td></tr>`).join('')}</table></div>`}
+function inspector(){if(!sel)return`<p class="note">Click a node or member on the model to edit it. Drag to orbit, Shift-drag or right-drag to pan. Keys: V select, M member, Delete removes, Ctrl+Z undo.</p>`;
+ const r=RES[rkey];
+ if(sel.t=='n'){const n=N(sel.id);if(!n){sel=null;return''}let s=`<h2>Node ${n.id}</h2><div class="row">${['x','y','z'].map(k=>`<label>${k}<input type="number" step="0.1" data-n="${n.id}" data-k="${k}" value="${n[k]}" style="width:5.5em"></label>`).join('')} m</div>
+ <div class="row">Restraint: ${['X','Y','Z','θx','θy','θz'].map((t,i)=>`<label><input type="checkbox" data-n="${n.id}" data-r="${i}"${n.r[i]?' checked':''}>${t}</label>`).join('')}</div>
+ <div class="row"><button data-sup="free">Free</button><button data-sup="pin">Pinned</button><button data-sup="fix">Fixed</button><button data-sup="roll">Vertical roller</button><button data-act="delsel">Delete node</button></div>`;
+  if(r){const i=r.idx[n.id];s+=`<div class="box kv"><span>Displacement</span><span>${['X','Y','Z'].map((a,k)=>`${a} ${num(r.D[6*i+k]*1e3,2)}`).join(' · ')} mm</span>${r.R[n.id]?`<span>Reaction</span><span>${r.R[n.id].map((v,k)=>n.r[k]?`${['Fx','Fy','Fz','Mx','My','Mz'][k]} ${num(v,2)}`:'').filter(Boolean).join(' · ')}</span>`:''}</div>`}
+  return s+`<h3>Loads on this node</h3>`+loadList(M.loads.filter(l=>l.on=='n'&&l.t==n.id))+loadForm('n')}
+ const e=MEMS(sel.id);if(!e){sel=null;return''}const g=geom(e),D=desDefaults(e),sec=SEC(e.sec),st=!!steelSec(sec),tm=!st&&!!timberSec(sec);
+ let s=`<h2>Member ${e.id}${e.grp?` · ${esc(e.grp)}`:''}</h2><div class="kv"><span>Length</span><span>${num(g.L,3)} m</span><span>Local z</span><span>(${g.ez.map(v=>num(v,2)).join(', ')})</span></div>
+ <div class="row"><label>From<select data-e="${e.id}" data-k="n1">${nodeOpts(e.n1)}</select></label><label>to<select data-e="${e.id}" data-k="n2">${nodeOpts(e.n2)}</select></label></div>
+ <div class="row"><label>Section<select data-e="${e.id}" data-k="sec">${secOpts(e.sec)}</select></label><label>Roll β°<input type="number" step="90" data-e="${e.id}" data-k="beta" value="${e.beta||0}" style="width:4.5em"></label></div>
+ <div class="row"><label><input type="checkbox" data-e="${e.id}" data-k="rel1"${e.rel1?' checked':''}>Pinned at start</label><label><input type="checkbox" data-e="${e.id}" data-k="rel2"${e.rel2?' checked':''}>Pinned at end</label><label>Group<input data-e="${e.id}" data-k="grp" value="${esc(e.grp||'')}" style="width:9em"></label><button data-act="delsel">Delete</button></div>`;
+ if(st||tm)s+=`<h3>Design (${st?'AS 4100':'AS 1720.1'})</h3><div class="row des"><label title="Restraint segments along the member">Segments<input type="number" min="1" step="1" data-d="n" data-e="${e.id}" value="${D.n}"></label>${st?`<label>k<sub>t</sub><input type="number" step="0.05" data-d="kt" data-e="${e.id}" value="${D.kt}"></label><label>k<sub>l</sub><input type="number" step="0.05" data-d="kl" data-e="${e.id}" value="${D.kl??''}" placeholder="${klAuto(e)}"></label><label>k<sub>r</sub><input type="number" step="0.05" data-d="kr" data-e="${e.id}" value="${D.kr}"></label>`:`<label>k<sub>9</sub><input type="number" step="0.01" data-d="k9" data-e="${e.id}" value="${D.k9}"></label><label>φ<input type="number" step="0.05" data-d="phi" data-e="${e.id}" value="${D.phi??''}" placeholder="${timberSec(sec).T.phis[(M.tcat||2)-1]}"></label>`}<label>k<sub>e</sub> major<input type="number" step="0.1" data-d="kex" data-e="${e.id}" value="${D.kex}"></label><label>k<sub>e</sub> minor<input type="number" step="0.1" data-d="key" data-e="${e.id}" value="${D.key}"></label></div>`;
+ if(r){const mr=r.mres[e.id];s+=`<div class="box kv"><span>M major</span><span>${num(mr.My,2)} kNm</span><span>M minor</span><span>${num(mr.Mz,2)} kNm</span><span>V major / minor</span><span>${num(mr.Vz,2)} / ${num(mr.Vy,2)} kN</span><span>N</span><span>${num(mr.N,2)} kN</span><span>T</span><span>${num(mr.T,3)} kNm</span><span>δ (span)</span><span>${num(mr.rel*1e3,2)} mm${mr.cant?' (cantilever)':''}</span></div>`}
+ const env=envelope()[e.id];if(env.uKey&&RES[env.uKey]){const rr=RES[env.uKey],dc=designCheck(e,rr.mres[e.id],rr.set);s+=`<h3>Governing ULS: ${esc(env.uSet)}</h3>`;
+  if(dc)s+=`<div class="scroll"><table><tr><th>Check</th><th>Clause</th><th>Ratio</th></tr>${dc.checks.map(c=>`<tr><td>${c[0]}</td><td>${c[1]}</td><td class="n">${ratio(c[2])}</td></tr>`).join('')}</table></div><p class="note">${dc.kind=='steel'?`φM<sub>sx</sub> ${num(PHI*dc.S.Ms,1)}, φM<sub>sy</sub> ${num(PHI*dc.S.Msy,1)} kNm, φV<sub>v</sub> ${num(PHI*dc.S.Vv,1)} kN, φN<sub>cy</sub> ${num(PHI*dc.Ncy,1)} kN`:`φM<sub>d,x</sub> ${num(dc.Md,2)}, φM<sub>d,y</sub> ${num(dc.Mdy,2)} kNm (k<sub>1</sub> ${dc.k1}, k<sub>12</sub> ${num(dc.k12b,2)}), φV<sub>d</sub> ${num(dc.Vd,2)} kN, φN<sub>c,y</sub> ${num(dc.Ncy,1)} kN`}${env.T>0.05?`. T* ${num(env.T,2)} kNm is reported but torsion capacity is not checked.`:''}</p>`;
+  else s+=`<p class="note">Elastic stress ratio ${num(env.u,2)} (indicative only, not a code check).</p>`;
+  if(env.dl)s+=`<p class="note">Worst SLS deflection ${num(env.dl*1e3,1)} mm (${esc(env.dlSet)}), ${env.cant?'2×':''}span/δ = ${Math.round(spanRatio(env))}, limit ${M.defl}.</p>`}
+ return s+`<h3>Loads on this member</h3>`+loadList(M.loads.filter(l=>l.on=='m'&&l.t==e.id))+loadForm('m')}
+function paneModel(){return inspector()+`<h2>Settings</h2><div class="row"><label>Deflection limit span/<input type="number" step="10" data-set="defl" value="${M.defl}" style="width:4.5em"></label><label>Timber category<select data-set="tcat">${opts([[1,'1'],[2,'2'],[3,'3']],M.tcat||2)}</select></label><label>j<sub>2</sub><input type="number" step="0.1" data-set="j2" value="${M.j2||2}" style="width:4em"></label></div>
+ <h2>Nodes</h2><div class="scroll"><table><tr><th>#</th><th>x</th><th>y</th><th>z (m)</th><th>Support</th></tr>${M.nodes.map(n=>`<tr class="pick${sel&&sel.t=='n'&&sel.id==n.id?' cur':''}" data-pick="n${n.id}"><td>${n.id}</td>${['x','y','z'].map(k=>`<td><input type="number" step="0.1" data-n="${n.id}" data-k="${k}" value="${n[k]}" aria-label="${k}"></td>`).join('')}<td>${supName(n.r)}</td></tr>`).join('')}</table></div><div class="row"><button data-act="addnode">Add node</button><span class="note">Use the Member tool to join nodes.</span></div>
+ <h2>Members</h2><div class="scroll"><table><tr><th>#</th><th>Nodes</th><th>Group</th><th>Section</th><th>L (m)</th></tr>${M.members.map(e=>`<tr class="pick${sel&&sel.t=='m'&&sel.id==e.id?' cur':''}" data-pick="m${e.id}"><td>${e.id}</td><td>${e.n1}–${e.n2}${e.rel1||e.rel2?' ⌀':''}</td><td>${esc(e.grp||'')}</td><td><select data-e="${e.id}" data-k="sec" aria-label="Section">${secOpts(e.sec)}</select></td><td class="n">${num(geom(e).L,2)}</td></tr>`).join('')}</table></div>`}
+function paneLoads(){const cs=M.cases;return`<h2>Load cases</h2><div class="scroll"><table><tr><th>ID</th><th>Name</th><th>Type</th><th>Self-wt</th><th>k<sub>1</sub></th><th></th></tr>${cs.map(c=>`<tr><td>${esc(c.id)}</td><td><input data-c="${esc(c.id)}" data-k="name" value="${esc(c.name)}" style="width:9em"></td><td><select data-c="${esc(c.id)}" data-k="type">${opts([['G','Permanent G'],['Q','Imposed Q'],['W','Wind Wu'],['E','Earthquake'],['O','Other']],c.type)}</select></td><td><input type="checkbox" data-c="${esc(c.id)}" data-k="sw"${c.sw?' checked':''} aria-label="Self-weight"></td><td><input type="number" step="0.01" data-c="${esc(c.id)}" data-k="k1" value="${caseK1(c)}" style="width:4.5em" aria-label="k1"></td><td>${cs.length>1?`<button class="x" data-dc="${esc(c.id)}" aria-label="Delete case">✕</button>`:''}</td></tr>`).join('')}</table></div><div class="row"><button data-act="addcase">Add load case</button></div>
+ <h2>All loads</h2>${M.loads.length?`<div class="scroll"><table><tr><th>On</th><th>Case</th><th>Type</th><th>Dir</th><th>Value</th><th></th></tr>${M.loads.map(l=>`<tr><td>${l.on=='n'?'Node':'Member'} ${l.t}</td><td>${esc(l.case)}</td><td>${['MX','MY','MZ'].includes(l.dir)?'moment':l.kind}${l.kind=='point'&&l.on=='m'?' @ '+l.a:''}</td><td>${l.dir}</td><td><input type="number" step="0.1" data-l="${l.id}" data-k="w" value="${l.w}"></td><td><button class="x" data-dl="${l.id}" aria-label="Delete load">✕</button></td></tr>`).join('')}</table></div>`:'<p class="note">No loads yet. Select a node or member to add one.</p>'}
+ <h2>Combinations</h2><div class="scroll"><table><tr><th>Name</th><th>Type</th><th>Long</th>${cs.map(c=>`<th>${esc(c.id)}</th>`).join('')}<th></th></tr>${M.combos.map(k=>`<tr><td><input data-cb="${k.id}" data-k="name" value="${esc(k.name)}" style="width:10em"></td><td><select data-cb="${k.id}" data-k="type">${opts([['ULS','ULS'],['SLS','SLS']],k.type)}</select></td><td>${k.type=='SLS'?`<input type="checkbox" data-cb="${k.id}" data-k="lt"${isLT({...k})?' checked':''} aria-label="Long-term">`:''}</td>${cs.map(c=>`<td><input type="number" step="0.05" data-cb="${k.id}" data-f="${esc(c.id)}" value="${k.f[c.id]||0}" style="width:4em"></td>`).join('')}<td><button class="x" data-dcb="${k.id}" aria-label="Delete combination">✕</button></td></tr>`).join('')}</table></div>
+ <div class="row"><button data-act="addcombo">Add combination</button><button data-act="stdroof">Standard set, roof</button><button data-act="stdfloor">Standard set, floor</button></div><p class="note">Standard sets follow AS/NZS 1170.0 Clause 4.2 with ψ for roofs or floors. Long-term SLS combinations take the timber creep factor j<sub>2</sub>.</p>`}
+function paneSections(){return`<h2>Sections in this model</h2><div class="scroll"><table><tr><th>Name</th><th>Material</th><th>A mm²</th><th>I<sub>major</sub></th><th>I<sub>minor</sub> 10⁶mm⁴</th><th>J 10³mm⁴</th><th>kg/m</th><th></th></tr>${M.sections.map(s=>`<tr><td><input data-s="${s.id}" data-k="name" value="${esc(s.name)}" style="width:9em"></td><td><select data-s="${s.id}" data-k="mat">${opts(MATS.map(m=>[m.id,m.id]),s.mat)}</select></td>${['A','I','Iy','J','m'].map(k=>`<td><input type="number" step="any" data-s="${s.id}" data-k="${k}" value="${s[k]??''}" style="width:5em"></td>`).join('')}<td>${M.members.some(e=>e.sec==s.id)||M.sections.length<2?'':`<button class="x" data-ds="${s.id}" aria-label="Delete section">✕</button>`}</td></tr>`).join('')}</table></div>
+ <h2>Add from library</h2><div class="row"><select id="libSel" aria-label="Library section">${LIB.map(s=>`<option>${esc(s.name)}</option>`).join('')}</select><button data-act="addsec">Add</button></div>
+ <h2>Add a rectangle</h2><div class="row"><label>d<input type="number" id="rcD" value="240" style="width:5em"></label><label>b<input type="number" id="rcB" value="45" style="width:5em"> mm</label><select id="rcM" aria-label="Material">${opts(MATS.filter(m=>m.tim).map(m=>[m.id,m.id]),'MGP10')}</select><button data-act="addrect">Add</button></div>
+ <p class="note">Major axis is about local y, with the depth d along local z (up for a level member). Library values are typical catalogue data; check them against the supplier's tables.</p>`}
+function paneResults(){const r=RES[rkey];if(!r)return`<p class="note">${err?esc(err):'No results yet.'}</p>`;const env=envelope();
+ const fail=M.members.filter(e=>env[e.id].u>1||spanRatio(env[e.id])<M.defl).length;
+ let s=`<h2>Design summary</h2><p class="note">${fail?`<b class="bad">${fail} member${fail>1?'s':''} fail${fail>1?'':'s'} a check.</b>`:'All members pass the strength checks and the deflection limit.'} Worst ratio over all ULS combinations; click a row to select the member.</p><div class="scroll"><table><tr><th>#</th><th>Group</th><th>Section</th><th>Ratio</th><th>Check</th><th>δ mm</th><th>Span/δ</th></tr>${M.members.map(e=>{const o=env[e.id],sr=spanRatio(o);return`<tr class="pick${sel&&sel.t=='m'&&sel.id==e.id?' cur':''}" data-pick="m${e.id}"><td>${e.id}</td><td>${esc(e.grp||'')}</td><td>${esc(SEC(e.sec).name)}</td><td class="n">${ratio(o.u)}</td><td>${esc(o.uChk||'–')}</td><td class="n">${num(o.dl*1e3,1)}</td><td class="n ${sr<M.defl?'bad':''}">${Number.isFinite(sr)?Math.round(sr):'–'}</td></tr>`}).join('')}</table></div>`;
+ s+=`<h2>Reactions · ${esc(r.set.name)}</h2><div class="scroll"><table><tr><th>Node</th><th>F<sub>x</sub></th><th>F<sub>y</sub></th><th>F<sub>z</sub> kN</th><th>M<sub>x</sub></th><th>M<sub>y</sub></th><th>M<sub>z</sub> kNm</th></tr>${Object.entries(r.R).map(([id,v])=>`<tr class="pick" data-pick="n${id}"><td>${id}</td>${v.map((x,k)=>`<td class="n">${N(+id).r[k]?num(x,2):''}</td>`).join('')}</tr>`).join('')}<tr><td><b>Σ</b></td>${[0,1,2].map(k=>`<td class="n"><b>${num(Object.values(r.R).reduce((a,v)=>a+v[k],0),2)}</b></td>`).join('')}<td></td><td></td><td></td></tr></table></div>`;
+ return s}
+function bindPane(p){
+ p.querySelectorAll('[data-pick]').forEach(tr=>tr.addEventListener('click',ev=>{if(ev.target.closest('input,select,button'))return;const v=tr.dataset.pick;sel={t:v[0],id:+v.slice(1)};tab='model';renderPane();draw();$('pane').scrollTop=0}));
+ p.onchange=ev=>{const t=ev.target,d=t.dataset,val=t.type=='checkbox'?t.checked:t.value,nv=parseFloat(val);
+  if(d.lf!=null){LF[d.lf]=['w','a'].includes(d.lf)?(Number.isFinite(nv)?nv:0):val;if(d.lf=='kind')renderPane();return}
+  if(d.set){commit(()=>{M[d.set]=+val});return}
+  if(d.n&&d.k){if(!Number.isFinite(nv))return;commit(()=>{N(+d.n)[d.k]=nv});return}
+  if(d.n&&d.r!=null){commit(()=>{N(+d.n).r[+d.r]=t.checked?1:0});return}
+  if(d.e&&d.d){commit(()=>{const e=MEMS(+d.e);e.des={...desDefaults(e)};e.des[d.d]=val===''?null:d.d=='n'?Math.max(1,Math.round(nv)):nv});return}
+  if(d.e&&d.k){commit(()=>{const e=MEMS(+d.e);if(d.k=='rel1'||d.k=='rel2')e[d.k]=t.checked;else if(d.k=='grp')e.grp=val;else if(d.k=='beta')e.beta=Number.isFinite(nv)?nv:0;else e[d.k]=+val});return}
+  if(d.l){commit(()=>{const l=M.loads.find(x=>x.id==+d.l);if(Number.isFinite(nv))l[d.k]=nv});return}
+  if(d.c){commit(()=>{const c=M.cases.find(x=>x.id==d.c);if(d.k=='sw')c.sw=t.checked;else if(d.k=='k1')c.k1=Number.isFinite(nv)?nv:null;else c[d.k]=val});return}
+  if(d.cb){commit(()=>{const k=M.combos.find(x=>x.id==+d.cb);if(d.f)k.f[d.f]=Number.isFinite(nv)?nv:0;else if(d.k=='lt')k.lt=t.checked;else k[d.k]=val});return}
+  if(d.s){commit(()=>{const s=M.sections.find(x=>x.id==+d.s);if(['name','mat'].includes(d.k))s[d.k]=val;else if(Number.isFinite(nv))s[d.k]=nv});return}};
+ p.onclick=ev=>{const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.dl){commit(()=>{M.loads=M.loads.filter(l=>l.id!=+d.dl)});return}
+  if(d.dc){commit(()=>{M.cases=M.cases.filter(c=>c.id!=d.dc);M.loads=M.loads.filter(l=>l.case!=d.dc);M.combos.forEach(k=>delete k.f[d.dc])});return}
+  if(d.dcb){commit(()=>{M.combos=M.combos.filter(k=>k.id!=+d.dcb)});return}
+  if(d.ds){commit(()=>{M.sections=M.sections.filter(s=>s.id!=+d.ds)});return}
+  if(d.sup){commit(()=>{N(sel.id).r=[...{free:FREE,pin:PIN,fix:FIX,roll:[0,0,1,0,0,0]}[d.sup]]});return}
+  switch(d.act){
+   case'delsel':del();break;
+   case'addnode':commit(()=>{const l=M.nodes[M.nodes.length-1];const n=addNode(M,l?l.x+1:0,l?l.y:0,l?l.z:0);sel={t:'n',id:n.id}});break;
+   case'addload':if(!sel)return;commit(()=>{const l={id:nid(),case:LF.case,on:sel.t,t:sel.id,kind:sel.t=='n'?'point':LF.kind,dir:LF.dir,w:LF.w,a:LF.a};M.loads.push(l)});break;
+   case'addcase':commit(()=>{let i=1;while(M.cases.some(c=>c.id=='L'+i))i++;M.cases.push({id:'L'+i,name:'New case',type:'Q',sw:false})});break;
+   case'addcombo':commit(()=>{M.combos.push({id:nid(),name:'New combination',type:'ULS',f:{}})});break;
+   case'stdroof':commit(()=>stdCombos(M,true));break;
+   case'stdfloor':commit(()=>stdCombos(M,false));break;
+   case'addsec':{const n=$('libSel').value;commit(()=>{if(!M.sections.some(s=>s.name==n))M.sections.push(secFromLib(n))});break}
+   case'addrect':{const dd=+$('rcD').value,bb=+$('rcB').value,mt=$('rcM').value;if(!(dd>0&&bb>0))return;commit(()=>M.sections.push({id:nid(),...rect(bb,dd,mt)}));break}}}}
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.p;renderPane()});
+
+/* ---------- Report ---------- */
+const REPCSS=`.rep{background:#fff;color:#16191c;max-width:210mm;margin:0 auto;padding:16mm 15mm;font:10pt/1.45 "IBM Plex Sans",Arial,sans-serif;box-shadow:0 1px 4px #0003}
+.rep h1{font-size:19pt;line-height:1.1;margin:0 0 4mm;letter-spacing:-.01em;white-space:normal}
+.rep h2{font-size:12.5pt;margin:8mm 0 3mm;border-bottom:1.5px solid #16191c;padding-bottom:1mm;break-after:avoid}
+.rep h3{font-size:10.5pt;margin:5mm 0 2mm;break-after:avoid}
+.rep p{margin:1.5mm 0}
+.rep table{border-collapse:collapse;width:100%;margin:1.5mm 0 3mm;font-size:8.8pt;font-variant-numeric:tabular-nums}
+.rep th,.rep td{border:.5pt solid #b9bfc4;padding:.8mm 1.5mm;text-align:left;vertical-align:top;white-space:normal;color:#16191c;background:none}
+.rep th{background:#eef0f1;font-weight:600}
+.rep td.n{text-align:right;white-space:nowrap}
+.rep .tb td{border:.8pt solid #16191c;width:33%}
+.rep figure{margin:2mm 0 4mm;break-inside:avoid}
+.rep figure img{width:100%;border:.5pt solid #b9bfc4;display:block}
+.rep figcaption{font-size:8.5pt;color:#555;margin-top:1mm}
+.rep .pass{color:#0b7a43;font-weight:700}.rep .fail{color:#c1271a;font-weight:700}
+.rep .note{font-size:8.5pt;color:#444}
+.rep .blk{break-inside:avoid}
+.rep .scroll{overflow-x:auto}
+@media(max-width:600px){.rep{padding:6mm 4mm}}
+@media print{@page{size:A4;margin:12mm}body>*:not(#repOv){display:none!important}html,body{height:auto!important;overflow:visible!important;display:block!important;background:#fff!important;padding:0!important}#repOv{position:static!important;overflow:visible!important;background:#fff!important}.repbar{display:none!important}.repwrap{padding:0!important}.rep{box-shadow:none;padding:0;max-width:none}}`;
+function shot(d,key,view='iso'){const sv={ctx,W,H,V:{...V},diag,rkey,sel,hover,pend,dscale};const oc=document.createElement('canvas');oc.width=1800;oc.height=1000;ctx=oc.getContext('2d');ctx.setTransform(2,0,0,2,0,0);W=900;H=500;FORCE=true;sel=hover=pend=null;diag=d;rkey=key;dscale=1;[V.yaw,V.pitch]=VIEWS[view];
+ let url='';try{fit(30,30);url=oc.toDataURL('image/png')}finally{({ctx,W,H,diag,rkey,sel,hover,pend,dscale}=sv);V=sv.V;FORCE=false;BS=basis();draw()}return url}
+const isNum=s=>/^-?[\d.,]+( mm)?$/.test(String(s));
+const RT=(heads,rows)=>`<div class="scroll"><table><thead><tr>${heads.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td${isNum(c)?' class="n"':''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const PF=u=>`<span class="${u<=1?'pass':'fail'}">${u<=1?'OK':'FAILS'}</span>`;
+function memberSheet(e,o){const r=RES[o.uKey];if(!r)return'';const dc=designCheck(e,r.mres[e.id],r.set),sec=SEC(e.sec),g=geom(e);if(!dc)return'';const D=dc.D;
+ let h=`<div class="blk"><h3>Member ${e.id}${e.grp?` · ${esc(e.grp)}`:''}: ${esc(sec.name)}, L = ${num(g.L,3)} m</h3><p>Governing combination ${esc(o.uSet)}. `;
+ if(dc.kind=='timber'){const T=dc.T;h+=`${esc(dc.S.mat.name)}: f'<sub>b</sub> ${T.fb}, f'<sub>s</sub> ${T.fs}, f'<sub>c</sub> ${T.fc}, f'<sub>t</sub> ${T.ft} MPa. φ = ${dc.phi}, k<sub>1</sub> = ${dc.k1}, k<sub>9</sub> = ${dc.k9}, k<sub>11</sub> = ${num(dc.k11,3)}. Restraint segments ${D.n}, L<sub>ay</sub> = ${num(dc.Lay,0)} mm, S<sub>1</sub> = ${num(dc.S1,2)}, ρ<sub>b</sub> = ${num(dc.rb,3)}, k<sub>12</sub> = ${num(dc.k12b,3)}.</p>`+
+  RT(['Action','Design value','Capacity','Ratio'],[['Bending, major axis',`M*<sub>x</sub> = ${num(dc.Mx,2)} kNm`,`φM<sub>d,x</sub> = ${num(dc.Md,2)} kNm`,num(dc.Mx/dc.Md,2)],['Bending, minor axis',`M*<sub>y</sub> = ${num(dc.My,2)} kNm`,`φM<sub>d,y</sub> = ${num(dc.Mdy,2)} kNm`,num(dc.My/dc.Mdy,2)],['Shear',`V* = ${num(Math.max(dc.Vx,dc.Vy),2)} kN`,`φV<sub>d</sub> = ${num(dc.Vd,2)} kN`,num(Math.max(dc.Vx,dc.Vy)/dc.Vd,2)],['Compression',`N*<sub>c</sub> = ${num(dc.Nc,2)} kN`,`φN<sub>c,x</sub> ${num(dc.Ncx,1)} / φN<sub>c,y</sub> ${num(dc.Ncy,1)} kN (S<sub>2</sub> ${num(dc.S2,1)}, S<sub>3</sub> ${num(dc.S3,1)})`,num(dc.Nc/dc.Ncy,2)],['Tension',`N*<sub>t</sub> = ${num(dc.Nt,2)} kN`,`φN<sub>t</sub> = ${num(dc.Ntd,1)} kN`,num(dc.Nt/dc.Ntd,2)]])}
+ else{const S=dc.S;h+=`f<sub>y</sub> = ${S.fy} MPa, ${S.cls} about the major axis (Z<sub>ex</sub> ${num(S.Ze/1e3,0)}×10³ mm³), ${S.clsy} about the minor axis (Z<sub>ey</sub> ${num(S.Zey/1e3,0)}×10³ mm³), k<sub>f</sub> = ${num(S.kf,3)}. Segments ${D.n}, l<sub>e</sub> = ${num(dc.le,0)} mm (k<sub>t</sub> ${D.kt}, k<sub>l</sub> ${dc.kl}, k<sub>r</sub> ${D.kr}), M<sub>o</sub> = ${num(dc.Mo,1)} kNm, α<sub>s</sub> = ${num(dc.as,3)}, α<sub>m</sub> = ${dc.segs.map(s=>num(s.am,2)).join(', ')}.</p>`+
+  RT(['Action','Design value','Capacity','Ratio'],[['Bending, major axis',`M*<sub>x</sub> = ${num(dc.Mx,2)} kNm`,`φM<sub>sx</sub> ${num(PHI*S.Ms,1)}, φM<sub>bx</sub> ${num(PHI*Math.min(...dc.segs.map(s=>s.Mb)),1)} kNm`,num(dc.Mx/(PHI*Math.min(...dc.segs.map(s=>s.Mb))),2)],['Bending, minor axis',`M*<sub>y</sub> = ${num(dc.My,2)} kNm`,`φM<sub>sy</sub> = ${num(PHI*S.Msy,1)} kNm`,num(dc.My/(PHI*S.Msy),2)],['Shear, major / minor',`${num(dc.Vx,1)} / ${num(dc.Vy,1)} kN`,`${num(PHI*S.Vv,1)} / ${num(PHI*S.Vvy,1)} kN`,num(Math.max(dc.Vx/(PHI*S.Vv),dc.Vy/(PHI*S.Vvy)),2)],['Compression',`N*<sub>c</sub> = ${num(dc.Nc,1)} kN`,`φN<sub>cx</sub> ${num(PHI*dc.Ncx,1)}, φN<sub>cy</sub> ${num(PHI*dc.Ncy,1)} kN`,num(dc.Nc/(PHI*Math.min(dc.Ncx,dc.Ncy)),2)],['Tension',`N*<sub>t</sub> = ${num(dc.Nt,1)} kN`,`φN<sub>t</sub> = ${num(PHI*S.Nt,1)} kN`,num(dc.Nt/(PHI*S.Nt),2)]])}
+ h+=RT(['Combined check','Clause','Ratio','Result'],dc.checks.map(c=>[c[0],c[1],num(c[2],2),PF(c[2])]));
+ if(o.T>0.05)h+=`<p class="note">Torsion T* up to ${num(o.T,2)} kNm acts on this member. Torsion capacity is not checked here.</p>`;
+ return h+`</div>`}
+function buildReport(){solveAll();const m=M.meta||{},env=envelope(),dt=new Date(),ds=`${dt.getDate()} ${dt.toLocaleString('en-AU',{month:'short'})} ${dt.getFullYear()}`;
+ const fig=(d,k,cap,v)=>`<figure><img src="${shot(d,k,v)}" alt="${esc(cap)}"><figcaption>${esc(cap)}</figcaption></figure>`;
+ const uls=M.combos.filter(c=>c.type=='ULS'),sls=M.combos.filter(c=>c.type=='SLS'),allOK=M.members.every(e=>env[e.id].u<=1&&spanRatio(env[e.id])>=M.defl);
+ let h=`<h1>Structural analysis and design</h1><table class="tb"><tr><td><b>Project</b><br>${esc(m.project||'–')}</td><td><b>Job no.</b><br>${esc(m.job||'–')}</td><td><b>Date</b><br>${ds}</td></tr><tr><td><b>Designed</b><br>${esc(m.by||'–')}</td><td><b>Checked</b><br>${esc(m.chk||'–')}</td><td><b>Analysis</b><br>Frame 3D, linear elastic, first order</td></tr></table>`;
+ h+=`<h2>1. Summary</h2><p>${allOK?'All members satisfy the strength checks and the deflection limit below.':'<b>One or more members do not satisfy the checks below.</b>'}</p>`+RT(['Member','Group','Section','ULS ratio','Governing check','Combination','SLS δ','Span/δ'],M.members.map(e=>{const o=env[e.id],ra=spanRatio(o);return[e.id,esc(e.grp||''),esc(SEC(e.sec).name),`${num(o.u,2)} ${PF(o.u)}`,esc(o.uChk||'–'),esc(o.uSet||'–'),`${num(o.dl*1e3,1)} mm`,Number.isFinite(ra)?`${o.cant?'2L':'L'}/${Math.round(ra)} ${PF(M.defl/ra)}`:'–']}));
+ h+=`<h2>2. Design basis</h2><p>Combinations of actions: AS/NZS 1170.0:2002 Clause 4.2. Timber: AS 1720.1:2010. Steel: AS 4100:2020. Units kN, m, kNm; displacements mm. Global Z is vertical (up). Analysis by the direct stiffness method with six degrees of freedom per node: linear elastic, first order, no P-Δ, warping or shear deformation. Where a node lies on a member, the member is connected to it and analysed in parts, but designed as one span.</p><p>Member axes: local x runs from the start node to the end node. For a member that is not vertical, local z points up and local y is horizontal; vertical members have local y along global Y. Major-axis bending is about local y. Moments are sagging-positive.</p><p class="note">Biaxial bending is combined by linear addition of the major and minor ratios, which is conservative. Torsion is analysed and reported but not checked. Section data is typical catalogue data; verify against current supplier data. Connections, bearing, notches, fire, durability and foundations are outside this report.</p>`;
+ h+=`<h2>3. Geometry</h2>`+fig('none','','Model, sections and supports','iso')+fig('none','','Plan','plan')+`<h3>Nodes</h3>`+RT(['Node','x (m)','y (m)','z (m)','Support'],M.nodes.map(n=>[n.id,num(n.x,3),num(n.y,3),num(n.z,3),supName(n.r)||'–']))+`<h3>Members</h3>`+RT(['Member','Group','Nodes','L (m)','Section','β°','Ends','Segments','k<sub>e</sub> major / minor'],M.members.map(e=>{const D=desDefaults(e);return[e.id,esc(e.grp||''),`${e.n1}–${e.n2}`,num(geom(e).L,3),esc(SEC(e.sec).name),e.beta||0,[e.rel1&&'start pinned',e.rel2&&'end pinned'].filter(Boolean).join(', ')||'rigid',D.n,`${D.kex} / ${D.key}`]}));
+ h+=`<h3>Sections</h3>`+RT(['Section','Material','A mm²','I<sub>major</sub> 10⁶mm⁴','I<sub>minor</sub> 10⁶mm⁴','J 10³mm⁴','kg/m'],M.sections.filter(s=>M.members.some(e=>e.sec==s.id)).map(s=>[esc(s.name),esc(MAT(s.mat).name),num(s.A,0),num(s.I,3),num(s.Iy,3),num(s.J,1),num(s.m,1)]));
+ h+=`<h2>4. Loading</h2>`+RT(['Case','Name','Type','Self-weight','k<sub>1</sub> (timber)'],M.cases.map(c=>[esc(c.id),esc(c.name),{G:'Permanent',Q:'Imposed',W:'Wind (ultimate)',E:'Earthquake',O:'Other'}[c.type]||c.type,c.sw?'Included':'–',caseK1(c)]));
+ for(const c of M.cases){const ls=M.loads.filter(l=>l.case==c.id);h+=`<div class="blk"><h3>Case ${esc(c.id)}: ${esc(c.name)}</h3>`+(ls.length?fig('none','c'+c.id,`Applied loads, case ${c.id}${c.sw?' (self-weight not drawn)':''}`)+RT(['Applied to','Type','Direction','Value','Position'],ls.map(l=>[`${l.on=='n'?'Node':'Member'} ${l.t}`,['MX','MY','MZ'].includes(l.dir)?'Moment':l.kind=='udl'?'UDL':'Point',DIRS[l.dir],`${num(l.w,2)} ${['MX','MY','MZ'].includes(l.dir)?'kNm':l.kind=='udl'&&l.on=='m'?'kN/m':'kN'}`,l.on=='m'&&l.kind=='point'?`${num(l.a,2)} m`:'–'])):`<p>${c.sw?'Member self-weight only.':'No applied loads.'}</p>`)+`</div>`}
+ h+=`<h3>Combinations</h3>`+RT(['Combination','Type',...M.cases.map(c=>esc(c.id))],M.combos.map(k=>[esc(k.name),k.type+(k.type=='SLS'&&isLT(k)?' (long-term)':''),...M.cases.map(c=>num(k.f[c.id]||0,2))]));
+ h+=`<h2>5. Analysis results</h2>`;
+ for(const k of [...uls,...sls]){const key='k'+k.id,r=RES[key];if(!r){h+=`<h3>${esc(k.name)}</h3><p>${esc(err)}</p>`;continue}
+  h+=`<h3>${esc(k.name)} (${k.type})</h3>`+(k.type=='ULS'?fig('My',key,`Major-axis bending moment (kNm), drawn on the tension side, ${k.name}`):fig('D',key,`Deflected shape (exaggerated), ${k.name}`));
+  h+=`<div class="blk">`+RT(['Node','F<sub>x</sub> kN','F<sub>y</sub> kN','F<sub>z</sub> kN','M<sub>x</sub> kNm','M<sub>y</sub> kNm','M<sub>z</sub> kNm'],Object.entries(r.R).map(([id,v])=>[id,...v.map((x,i)=>N(+id).r[i]?num(x,2):'–')]))+(k.type=='ULS'?RT(['Member','M*<sub>x</sub> kNm','M*<sub>y</sub> kNm','V*<sub>z</sub> kN','V*<sub>y</sub> kN','N* kN','T* kNm'],M.members.map(e=>{const mr=r.mres[e.id];return[e.id,num(mr.My,2),num(mr.Mz,2),num(mr.Vz,2),num(mr.Vy,2),num(mr.N,2),num(mr.T,3)]})):'')+`</div>`}
+ const des=M.members.filter(e=>env[e.id].kind),other=M.members.filter(e=>!env[e.id].kind);
+ h+=`<h2>6. Member design</h2><p class="note">Each member is checked for every ULS combination; the sheet shows the governing one. Timber: seasoned, dry service (k<sub>4</sub> = k<sub>6</sub> = 1.0); k<sub>1</sub> for each combination is that of its shortest-duration action; ρ<sub>b</sub> and ρ<sub>c</sub> use r = 0.25. Compression with biaxial bending extends Eq 3.5(1) and 3.5(2) with the minor-axis ratio added linearly. Steel: linear interaction of Clauses 8.3.4, 8.4.2.2, 8.4.4.1 and 8.4.5 (conservative).</p>`+des.map(e=>memberSheet(e,env[e.id])).join('');
+ if(other.length)h+=`<p class="note">Members ${other.map(e=>e.id).join(', ')} are not library steel or timber sections. They have an indicative elastic stress ratio only and need checking to the relevant standard.</p>`;
+ h+=`<h2>7. Serviceability</h2><p>Deflection limit span/${M.defl} (cantilevers 2 × length/${M.defl}), measured relative to the member chord (cantilevers: tip relative to the root tangent), combining both bending directions. Timber deflections under long-term combinations include j<sub>2</sub> = ${M.j2||2}.</p>`+RT(['Member','Span (m)','Combination','δ (mm)','Span/δ','Result'],M.members.map(e=>{const o=env[e.id],ra=spanRatio(o);return[e.id,num(o.span,2),esc(o.dlSet||'–'),num(o.dl*1e3,1),Number.isFinite(ra)?`${o.cant?'2L':'L'}/${Math.round(ra)}`:'–',Number.isFinite(ra)?PF(M.defl/ra):'–']}));
+ return h}
+function reportDoc(body){return`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc((M.meta&&M.meta.project)||'Frame 3D')} calculations</title><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet"><style>body{margin:0;background:#e9ebec;padding:10mm 0}${REPCSS}</style></head><body><div class="rep">${body}</div></body></html>`}
+let repHTML='';
+function openReport(){const ov=$('repOv');const m=M.meta||(M.meta={});for(const [id,k] of [['rpProj','project'],['rpJob','job'],['rpBy','by'],['rpChk','chk']]){const el=$(id);el.value=m[k]||'';el.onchange=()=>{m[k]=el.value;try{localStorage.setItem('frame3d',JSON.stringify({M,uid}))}catch(_){}renderReport()}}
+ $('repPr').hidden=!!window.claude;ov.hidden=false;renderReport();ov.scrollTop=0}
+function renderReport(){const b=$('repBody');b.innerHTML='<p>Building report…</p>';setTimeout(()=>{try{repHTML=buildReport();b.innerHTML=repHTML}catch(x){b.textContent='Could not build the report: '+x.message}},30)}
+$('repB').onclick=openReport;
+$('repX').onclick=()=>{$('repOv').hidden=true};
+$('repPr').onclick=()=>{try{window.print()}catch(_){}};
+$('repDl').onclick=()=>{if(!repHTML)return;saveBlob(`${((M.meta&&M.meta.job)||'frame3d')}-calcs.html`.replace(/[^\w.-]+/g,'-'),new Blob([reportDoc(repHTML)],{type:'text/html'}))};
+$('repcss').textContent=REPCSS;
+
+/* ---------- Boot ---------- */
+try{const s=JSON.parse(localStorage.getItem('frame3d')||'null');if(s&&s.M&&Array.isArray(s.M.nodes)){M=s.M;uid=s.uid}}catch(_){}
+if(!M)M=PRESETS.pergola();
+solveAll();pickULS();$('diag').value=diag;setTool('select');renderPane();
+new ResizeObserver(()=>{const fresh=!W;resize();if(fresh)setView('iso')}).observe(stage);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+window.FRAME3D={get M(){return M},set M(v){M=v},PRESETS,solveAll,RES:()=>RES,envelope,buildReport,designCheck,setView,changed,get rkey(){return rkey},set rkey(v){rkey=v},get diag(){return diag},set diag(v){diag=v;draw()}};
+}
+</script>
+</body>
+</html>

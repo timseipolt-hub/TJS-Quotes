@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Frame 2D</title>
+<meta name="claude:search" content="A 2D structural frame analysis app for beams, portal frames and continuous spans. Draw nodes and members on a grid, add supports, load cases and load combinations, and see bending moment, shear, axial and deflected shape diagrams update live. Steel and timber members get AS 4100 and AS 1720.1 capacity checks and the model exports a calculation report. It looks like an engineering drawing sheet with a toolbar and a side panel of tables, similar to desktop frame analysis software.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an engineer's analysis tool
+   IDEA a drafting sheet: fine grid, black member lines, red loads, blue moment diagrams
+   PICTURE the live frame canvas with BMD/SFD/AFD/deflected shape drawn large
+   COLOUR paper white ground, ink #15191d, load red, result blue, deflection magenta
+   TYPE IBM Plex Sans throughout, tabular numbers in tables
+   LAYOUT toolbar on top; canvas fills left, tabbed panel right (380px); phone: canvas 56vh then panel */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1418);--paper:light-dark(#fbfbf8,#121a20);--ink:light-dark(#15191d,#e6ebee);--mute:light-dark(#5d6870,#93a1ab);--line:light-dark(#d9dde0,#2a353d);--grid:light-dark(#eceee9,#19232a);--panel:light-dark(#f4f5f2,#161f26);--load:light-dark(#d2361e,#ff6a4d);--res:light-dark(#1f5fbf,#5d9bff);--resfill:light-dark(#1f5fbf2e,#5d9bff33);--def:light-dark(#c2127a,#ff5cb5);--sup:light-dark(#0b6e5a,#3fd0ac);--sel:light-dark(#f0a400,#ffc53d);--ok:light-dark(#0b7a43,#3fd08a);--bad:light-dark(#c1271a,#ff6b5c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));border-bottom:1px solid var(--line);background:var(--bg)}
+h1{font-size:20px;line-height:1.05;letter-spacing:-.02em;margin:0 6px 0 0;font-weight:700;white-space:nowrap}
+h1 small{font-weight:400;color:var(--mute);font-size:13px;letter-spacing:0;margin-left:6px}
+.grp{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+button,select,input{font:inherit;color:var(--ink)}
+button{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 11px;min-height:34px;cursor:pointer;white-space:nowrap}
+button:hover{background:var(--panel)}
+button.on{background:var(--ink);color:var(--bg)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--res);outline-offset:1px}
+select,input{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 6px;min-height:32px}
+input[type=number]{width:6.5em}
+input[type=checkbox]{min-height:0;width:16px;height:16px;accent-color:var(--ink)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 400px;min-height:0}
+.stage{position:relative;background:var(--paper);min-height:0;overflow:hidden}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.hud{position:absolute;left:12px;top:10px;right:12px;display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px;pointer-events:none}
+.hud>*{pointer-events:auto}
+.chip{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-size:13px}
+.loadbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.status{position:absolute;left:12px;bottom:10px;font-size:13px;color:var(--mute);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:4px 9px}
+.zoom{position:absolute;right:12px;bottom:10px;display:flex;gap:4px}
+.err{position:absolute;left:50%;top:56px;transform:translateX(-50%);background:var(--bad);color:#fff;padding:8px 12px;border-radius:8px;font-weight:500;max-width:90%}
+aside{border-left:1px solid var(--line);display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;background:var(--bg)}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;border:0;border-radius:0;border-bottom:2px solid transparent;padding:10px 4px;font-weight:500}
+.tabs button.on{background:none;color:var(--ink);border-bottom-color:var(--ink)}
+.pane{overflow:auto;padding:14px 16px 40px}
+h2{font-size:15px;margin:18px 0 8px;font-weight:600}
+h2:first-child{margin-top:0}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.row label{display:flex;gap:5px;align-items:center}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+th{text-align:left;font-weight:500;color:var(--mute);padding:4px 5px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:3px 5px;border-bottom:1px solid var(--line);white-space:nowrap}
+td input[type=number]{width:5.2em;min-height:28px;padding:2px 4px}
+td select{min-height:28px;padding:1px 3px;max-width:11em}
+td.n{text-align:right}
+.x{border:0;background:none;color:var(--mute);min-height:0;padding:2px 6px}
+.ok{color:var(--ok);font-weight:600}.bad{color:var(--bad);font-weight:600}
+.note{color:var(--mute);font-size:13px;margin:8px 0}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-variant-numeric:tabular-nums}
+.kv span:nth-child(odd){color:var(--mute)}
+.probe{position:absolute;width:0;height:0;overflow:hidden}
+[hidden]{display:none!important}
+#repOv{position:fixed;inset:0;z-index:20;background:var(--panel);overflow:auto}
+.repbar{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));background:var(--bg);border-bottom:1px solid var(--line)}
+.repbar input{width:9.5em}
+.repwrap{padding:20px max(16px,env(safe-area-inset-left,0px)) 48px}
+.des input[type=number]{width:4.2em}
+@media(max-width:900px){body{overflow:auto;display:block}main{display:block}.stage{height:58svh;min-height:340px}aside{border-left:0;border-top:1px solid var(--line)}.pane{overflow:visible}h1 small{display:none}}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Frame 2D<small>linear elastic frame analysis</small></h1>
+  <div class="seg" id="tools">
+    <button data-t="select" title="Select, move and pan (V)">Select</button>
+    <button data-t="node" title="Add nodes (N)">Node</button>
+    <button data-t="member" title="Draw members (M)">Member</button>
+    <button data-t="support" title="Click a node to cycle supports (S)">Support</button>
+    <button data-t="load" title="Click a node or member to add a load (L)">Load</button>
+  </div>
+  <div class="grp">
+    <select id="diag" aria-label="Diagram">
+      <option value="none">Model only</option><option value="M">Bending moment</option><option value="V">Shear force</option><option value="N">Axial force</option><option value="D">Deflected shape</option>
+    </select>
+    <select id="rset" aria-label="Result set"></select>
+  </div>
+  <div class="grp">
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <select id="preset" style="max-width:10em" aria-label="New model">
+      <option value="">New…</option><option value="portal">Portal frame 12 m</option><option value="cont">Continuous beam 2×6 m</option><option value="ss">Simply supported beam</option><option value="cant">Cantilever</option><option value="timber">Timber floor joist 4.2 m</option><option value="blank">Blank</option>
+    </select>
+    <button id="openB">Open</button><input type="file" id="openF" accept=".json,application/json" hidden>
+    <button id="saveB">Save</button><button id="repB">Report</button>
+  </div>
+</header>
+
+<main>
+  <section class="stage" id="stage">
+    <canvas id="cv"></canvas>
+    <div class="hud" id="hud"></div>
+    <div class="err" id="err" hidden></div>
+    <div class="status" id="status">0.00, 0.00 m</div>
+    <div class="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="fit">Fit</button></div>
+  </section>
+  <aside>
+    <nav class="tabs" id="tabs">
+      <button data-p="model">Model</button><button data-p="loads">Loads</button><button data-p="sections">Sections</button><button data-p="results">Results</button>
+    </nav>
+    <div class="pane" id="pane"></div>
+  </aside>
+</main>
+<div class="probe" id="probe"></div>
+<div id="repOv" hidden>
+  <div class="repbar"><b style="margin-right:6px">Calculation report</b><input id="rpProj" placeholder="Project" aria-label="Project"><input id="rpJob" placeholder="Job no." aria-label="Job number"><input id="rpBy" placeholder="Designed by" aria-label="Designed by"><input id="rpChk" placeholder="Checked by" aria-label="Checked by"><button id="repDl">Download .html</button><button id="repPr">Print</button><button id="repX">Close</button></div>
+  <div class="repwrap"><div class="rep" id="repBody"></div></div>
+</div>
+<style id="repcss"></style>
+
+<script>
+{
+/* ---------- Library (typical values — verify against current manufacturer tables) ---------- */
+const MATS=[
+ {id:'S300',name:'Steel Gr 300 (hot rolled)',E:200000,f:300,phi:0.9,rho:7850},
+ {id:'C350',name:'Steel C350L0 (RHS/SHS)',E:200000,f:350,phi:0.9,rho:7850},
+ {id:'C450',name:'Steel C450L0 (RHS/SHS)',E:200000,f:450,phi:0.9,rho:7850},
+ {id:'MGP10',name:'Timber MGP10',E:10000,f:17,phi:0.85,rho:550,tim:{fb:17,ft:7.7,fc:18,fs:2.6,phis:[0.95,0.85,0.75],sawn:true}},
+ {id:'MGP12',name:'Timber MGP12',E:12700,f:28,phi:0.85,rho:550,tim:{fb:28,ft:15,fc:24,fs:3.5,phis:[0.95,0.85,0.75],sawn:true}},
+ {id:'F17',name:'Hardwood F17 (seasoned)',E:14000,f:42,phi:0.85,rho:1000,tim:{fb:42,ft:25,fc:34,fs:3.6,phis:[0.9,0.8,0.7],sawn:true}},
+ {id:'LVL',name:'LVL13 (generic, check supplier data)',E:13200,f:48,phi:0.9,rho:620,tim:{fb:48,ft:33,fc:45,fs:5.3,phis:[0.95,0.9,0.8],sawn:false}},
+ {id:'N32',name:'Concrete N32 (uncracked)',E:30100,f:0,phi:0.6,rho:2400}];
+// [name, A mm², Ix 1e6 mm⁴, d, bf, tf, tw mm]
+const IS=[['150UB14.0',1780,6.66,150,75,7.0,5.0],['150UB18.0',2300,9.05,155,75,9.5,6.0],['180UB16.1',2040,10.6,173,90,7.0,4.5],['180UB18.1',2300,12.1,175,90,8.0,5.0],['180UB22.2',2820,15.3,179,90,10.0,6.0],['200UB18.2',2320,15.8,198,99,7.0,4.5],['200UB22.3',2860,21.0,202,133,7.0,5.0],['200UB25.4',3230,23.6,203,133,7.8,5.8],['200UB29.8',3820,29.1,207,134,9.6,6.3],['250UB25.7',3270,35.4,248,124,8.0,5.0],['250UB31.4',4010,44.5,252,146,8.6,6.1],['250UB37.3',4750,55.7,256,146,10.9,6.4],['310UB32.0',4080,63.2,298,149,8.0,5.5],['310UB40.4',5210,86.4,304,165,10.2,6.1],['310UB46.2',5930,100,307,166,11.8,6.7],['360UB44.7',5720,121,352,171,9.7,6.9],['360UB50.7',6470,142,356,171,11.5,7.3],['360UB56.7',7240,161,359,172,13.0,8.0],['410UB53.7',6890,188,403,178,10.9,7.6],['410UB59.7',7640,216,406,178,12.8,7.8],['460UB67.1',8550,296,454,190,12.7,8.5],['460UB74.6',9520,335,457,190,14.5,9.1],['460UB82.1',10500,372,460,191,16.0,9.9],['530UB82.0',10500,477,528,209,13.2,9.6],['530UB92.4',11800,554,533,209,15.6,10.2],['100UC14.8',1890,3.18,97,99,7.0,5.0],['150UC23.4',2980,12.6,152,152,6.8,6.1],['150UC30.0',3860,17.6,158,153,9.4,6.6],['150UC37.2',4730,22.2,162,154,11.5,8.1],['200UC46.2',5900,45.9,203,203,11.0,7.3],['200UC52.2',6660,52.8,206,204,12.5,7.9],['200UC59.5',7620,61.3,210,205,14.2,9.3],['250UC72.9',9320,114,254,254,14.2,8.6],['250UC89.5',11400,143,260,256,17.3,10.5],['150PFC',2250,8.34,150,75,9.5,6.0],['200PFC',2920,19.1,200,75,12.0,6.0],['250PFC',4520,45.1,250,90,15.0,8.0],['300PFC',5110,72.4,300,90,16.0,8.0]];
+const LIB=[];
+IS.forEach(([n,A,I,d,bf,tf,tw])=>LIB.push({name:n,A,I,Z:+(2*I*1e3/d).toFixed(1),m:+(A*7.85e-3).toFixed(1),mat:'S300',shape:n.includes('PFC')?'C':'I',d,bf,tf,tw}));
+[[75,3],[75,5],[89,3.5],[89,5],[100,3],[100,4],[100,6],[125,4],[125,5],[150,5],[150,6],[200,6]].forEach(([b,t])=>{const i=b-2*t,A=b*b-i*i,I=(b**4-i**4)/12e6;LIB.push({name:`${b}×${b}×${t} SHS`,A:+A.toFixed(0),I:+I.toFixed(2),Z:+(2*I*1e3/b).toFixed(1),m:+(A*7.85e-3).toFixed(1),mat:'C450',shape:'SHS',d:b,bf:b,tf:t,tw:t})});
+[[90,45],[140,45],[190,45],[240,45],[290,45],[140,90],[190,90]].forEach(([d,b])=>{const g=d==140&&b==90?'MGP10':'MGP10';LIB.push(rect(b,d,g))});
+[[200,45],[240,45],[300,45],[360,63]].forEach(([d,b])=>LIB.push(rect(b,d,'LVL')));
+function rect(b,d,mat){const I=b*d**3/12e6,mm=MATS.find(x=>x.id==mat);return{name:`${d}×${b} ${mm.id}`,A:b*d,I:+I.toFixed(2),Z:+(b*d*d/6e3).toFixed(1),m:+(b*d*1e-6*mm.rho).toFixed(1),mat,shape:'R',b,d}}
+
+/* ---------- Model ---------- */
+let M,uid=1,undoStack=[];
+const nid=()=>uid++;
+const secFromLib=n=>{const s=LIB.find(x=>x.name==n);return{id:nid(),...s}};
+function base(){uid=1;return{grid:0.5,defl:250,tcat:2,j2:2,nodes:[],members:[],sections:[],cases:[{id:'G',name:'Dead',type:'G',sw:true},{id:'Q',name:'Live',type:'Q',sw:false}],loads:[],combos:[]}}
+function addNode(m,x,y,r=[0,0,0]){const n={id:nid(),x,y,r};m.nodes.push(n);return n}
+function addMem(m,a,b,sec){const e={id:nid(),n1:a.id,n2:b.id,sec,rel1:false,rel2:false};m.members.push(e);return e}
+function stdCombos(m,roof){const has=t=>m.cases.filter(c=>c.type==t);const G=has('G'),Q=has('Q'),W=has('W');const f=(g,q,w)=>{const o={};G.forEach(c=>o[c.id]=g);Q.forEach(c=>o[c.id]=q);W.forEach(c=>o[c.id]=w);return o};const psc=roof?0:0.4,pss=0.7,psl=roof?0:0.4;
+ const c=[{name:'1.35G',type:'ULS',f:f(1.35,0,0)}];
+ if(Q.length)c.push({name:'1.2G + 1.5Q',type:'ULS',f:f(1.2,1.5,0)});
+ if(W.length){c.push({name:`1.2G + Wu${psc?' + '+psc+'Q':''}`,type:'ULS',f:f(1.2,psc,1)});c.push({name:'0.9G + Wu',type:'ULS',f:f(0.9,0,1)})}
+ c.push({name:'G (SLS)',type:'SLS',lt:true,f:f(1,0,0)});
+ if(Q.length){c.push({name:`G + ${pss}Q (short-term)`,type:'SLS',f:f(1,pss,0)});if(psl)c.push({name:`G + ${psl}Q (long-term)`,type:'SLS',lt:true,f:f(1,psl,0)})}
+ m.combos=c.map(x=>({id:nid(),...x}));}
+const PRESETS={
+ portal(){const m=base();m.cases.push({id:'W',name:'Wind (cross)',type:'W',sw:false});const col=secFromLib('310UB40.4'),raf=secFromLib('250UB31.4');m.sections.push(col,raf);
+  const a=addNode(m,0,0,[1,1,0]),b=addNode(m,0,4.5),c=addNode(m,6,5.5),d=addNode(m,12,4.5),e=addNode(m,12,0,[1,1,0]);
+  const m1=addMem(m,a,b,col.id),m2=addMem(m,b,c,raf.id),m3=addMem(m,c,d,raf.id),m4=addMem(m,d,e,col.id);
+  m.loads.push({id:nid(),case:'G',on:'m',t:m2.id,kind:'udl',dir:'gy',w:-1.8,a:0},{id:nid(),case:'G',on:'m',t:m3.id,kind:'udl',dir:'gy',w:-1.8,a:0},
+   {id:nid(),case:'Q',on:'m',t:m2.id,kind:'udl',dir:'gy',w:-1.5,a:0},{id:nid(),case:'Q',on:'m',t:m3.id,kind:'udl',dir:'gy',w:-1.5,a:0},
+   {id:nid(),case:'W',on:'m',t:m1.id,kind:'udl',dir:'gx',w:3.2,a:0},{id:nid(),case:'W',on:'m',t:m4.id,kind:'udl',dir:'gx',w:1.6,a:0},
+   {id:nid(),case:'W',on:'m',t:m2.id,kind:'udl',dir:'ly',w:4.0,a:0},{id:nid(),case:'W',on:'m',t:m3.id,kind:'udl',dir:'ly',w:2.4,a:0});
+  stdCombos(m,true);m.defl=180;return m},
+ cont(){const m=base();const s=secFromLib('310UB40.4');m.sections.push(s);const a=addNode(m,0,0,[1,1,0]),b=addNode(m,6,0,[0,1,0]),c=addNode(m,12,0,[0,1,0]);const m1=addMem(m,a,b,s.id),m2=addMem(m,b,c,s.id);
+  m.loads.push({id:nid(),case:'G',on:'m',t:m1.id,kind:'udl',dir:'gy',w:-8,a:0},{id:nid(),case:'G',on:'m',t:m2.id,kind:'udl',dir:'gy',w:-8,a:0},{id:nid(),case:'Q',on:'m',t:m1.id,kind:'udl',dir:'gy',w:-6,a:0},{id:nid(),case:'Q',on:'m',t:m2.id,kind:'point',dir:'gy',w:-20,a:3});stdCombos(m,false);return m},
+ ss(){const m=base();const s=secFromLib('250UB31.4');m.sections.push(s);const a=addNode(m,0,0,[1,1,0]),b=addNode(m,6,0,[0,1,0]);const e=addMem(m,a,b,s.id);m.loads.push({id:nid(),case:'G',on:'m',t:e.id,kind:'udl',dir:'gy',w:-5,a:0},{id:nid(),case:'Q',on:'m',t:e.id,kind:'udl',dir:'gy',w:-7.5,a:0});stdCombos(m,false);return m},
+ cant(){const m=base();const s=secFromLib('200UB25.4');m.sections.push(s);const a=addNode(m,0,0,[1,1,1]),b=addNode(m,3,0);const e=addMem(m,a,b,s.id);m.loads.push({id:nid(),case:'G',on:'m',t:e.id,kind:'udl',dir:'gy',w:-2,a:0},{id:nid(),case:'Q',on:'n',t:b.id,kind:'point',dir:'gy',w:-5,a:0});stdCombos(m,false);m.defl=180;return m},
+ timber(){const m=base();const s=secFromLib('240×45 MGP10');m.sections.push(s);const a=addNode(m,0,0,[1,1,0]),b=addNode(m,4.2,0,[0,1,0]);const e=addMem(m,a,b,s.id);e.des={n:10,kt:1,kl:null,kr:1,kex:1,key:1,k9:1};m.loads.push({id:nid(),case:'G',on:'m',t:e.id,kind:'udl',dir:'gy',w:-0.23,a:0},{id:nid(),case:'Q',on:'m',t:e.id,kind:'udl',dir:'gy',w:-0.68,a:0});stdCombos(m,false);m.defl=300;return m},
+ blank(){const m=base();m.sections.push(secFromLib('310UB40.4'));stdCombos(m,false);return m}};
+
+/* ---------- Solver: direct stiffness method, 3 DOF per node ---------- */
+const N=id=>M.nodes.find(n=>n.id==id),MEM=id=>M.members.find(e=>e.id==id),SEC=id=>M.sections.find(s=>s.id==id)||M.sections[0],MAT=id=>MATS.find(x=>x.id==id)||MATS[0];
+function geom(e){const a=N(e.n1),b=N(e.n2),dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy);return{a,b,L,c:dx/L,s:dy/L}}
+function memLoads(e,g,factors){ // local loads: udl {wx,wy}, point {px,py,a}
+ const out=[];const sec=SEC(e.sec),mat=MAT(sec.mat);
+ const loc=(gx,gy)=>[g.c*gx+g.s*gy,-g.s*gx+g.c*gy];
+ for(const cid in factors){const f=factors[cid];if(!f)continue;const cs=M.cases.find(c=>c.id==cid);
+  if(cs&&cs.sw){const [wx,wy]=loc(0,-sec.m*9.81e-3*f);out.push({k:'udl',wx,wy})}
+  for(const l of M.loads){if(l.case!=cid||l.on!='m'||l.t!=e.id)continue;const v=l.w*f;let wx,wy;
+   if(l.dir=='gy')[wx,wy]=loc(0,v);else if(l.dir=='gx')[wx,wy]=loc(v,0);else if(l.dir=='ly'){wx=0;wy=v}else{wx=v;wy=0}
+   if(l.kind=='udl')out.push({k:'udl',wx,wy});else out.push({k:'pt',px:wx,py:wy,a:Math.min(Math.max(l.a,0),g.L)})}}
+ return out}
+function analyse(factors){
+ const nn=M.nodes.length,nd=3*nn,idx={};M.nodes.forEach((n,i)=>idx[n.id]=i);
+ const K=Array.from({length:nd},()=>new Float64Array(nd)),F=new Float64Array(nd);
+ for(const l of M.loads){if(l.on!='n')continue;const f=factors[l.case];if(!f||idx[l.t]==null)continue;const i=3*idx[l.t];if(l.dir=='gx')F[i]+=l.w*f;else if(l.dir=='mz')F[i+2]+=l.w*f;else F[i+1]+=l.w*f}
+ const ms=[];
+ for(const e of M.members){const g=geom(e);if(!(g.L>1e-9))throw Error(`Member ${e.id} has zero length`);
+  const sec=SEC(e.sec),mat=MAT(sec.mat),EA=mat.E*sec.A*1e-3,EI=mat.E*sec.I*1e-3,L=g.L,L2=L*L,L3=L2*L;
+  const k=[[EA/L,0,0,-EA/L,0,0],[0,12*EI/L3,6*EI/L2,0,-12*EI/L3,6*EI/L2],[0,6*EI/L2,4*EI/L,0,-6*EI/L2,2*EI/L],[-EA/L,0,0,EA/L,0,0],[0,-12*EI/L3,-6*EI/L2,0,12*EI/L3,-6*EI/L2],[0,6*EI/L2,2*EI/L,0,-6*EI/L2,4*EI/L]];
+  const ld=memLoads(e,g,factors),fe=[0,0,0,0,0,0];
+  for(const q of ld){if(q.k=='udl'){fe[0]-=q.wx*L/2;fe[3]-=q.wx*L/2;fe[1]-=q.wy*L/2;fe[4]-=q.wy*L/2;fe[2]-=q.wy*L2/12;fe[5]+=q.wy*L2/12}
+   else{const a=q.a,b=L-a;fe[0]-=q.px*b/L;fe[3]-=q.px*a/L;fe[1]-=q.py*b*b*(3*a+b)/L3;fe[4]-=q.py*a*a*(a+3*b)/L3;fe[2]-=q.py*a*b*b/L2;fe[5]+=q.py*a*a*b/L2}}
+  for(const r of [e.rel1?2:-1,e.rel2?5:-1]){if(r<0)continue;const kb=k[r][r];if(kb<=0)continue;
+   for(let i=0;i<6;i++){if(i==r)continue;fe[i]-=k[i][r]*fe[r]/kb;for(let j=0;j<6;j++)if(j!=r)k[i][j]-=k[i][r]*k[r][j]/kb}
+   for(let i=0;i<6;i++){k[i][r]=0;k[r][i]=0}fe[r]=0}
+  const c=g.c,s=g.s,T=[[c,s,0],[-s,c,0],[0,0,1]];const dof=[3*idx[e.n1],3*idx[e.n1]+1,3*idx[e.n1]+2,3*idx[e.n2],3*idx[e.n2]+1,3*idx[e.n2]+2];
+  const Tf=(i,j)=>(Math.floor(i/3)==Math.floor(j/3))?T[i%3][j%3]:0; // 6x6 block diag
+  const kg=Array.from({length:6},()=>new Float64Array(6));
+  for(let i=0;i<6;i++)for(let j=0;j<6;j++){let v=0;for(let p=0;p<6;p++){const tp=Tf(p,i);if(!tp)continue;for(let q=0;q<6;q++){const tq=Tf(q,j);if(tq)v+=tp*k[p][q]*tq}}kg[i][j]=v}
+  for(let i=0;i<6;i++){let v=0;for(let p=0;p<6;p++)v+=Tf(p,i)*fe[p];F[dof[i]]-=v;for(let j=0;j<6;j++)K[dof[i]][dof[j]]+=kg[i][j]}
+  ms.push({e,g,k,fe,ld,dof,EI,EA,sec,mat})}
+ const fixed=new Uint8Array(nd);M.nodes.forEach((n,i)=>{for(let d=0;d<3;d++)if(n.r[d])fixed[3*i+d]=1;if(!n.r[2]&&Math.abs(K[3*i+2][3*i+2])<1e-12)fixed[3*i+2]=2});
+ M.nodes.forEach((n,i)=>{for(let d=0;d<2;d++)if(!n.r[d]&&Math.abs(K[3*i+d][3*i+d])<1e-12){const conn=M.members.some(e=>e.n1==n.id||e.n2==n.id);if(!conn)fixed[3*i+d]=2}});
+ const free=[];for(let i=0;i<nd;i++)if(!fixed[i])free.push(i);
+ const nf=free.length,A=free.map(i=>Float64Array.from(free.map(j=>K[i][j]))),b=Float64Array.from(free.map(i=>F[i]));
+ let kmax=0;for(let i=0;i<nf;i++)kmax=Math.max(kmax,Math.abs(A[i][i]));
+ for(let c=0;c<nf;c++){let p=c;for(let r=c+1;r<nf;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;
+  if(Math.abs(A[p][c])<kmax*1e-11){const i=free[c],n=M.nodes[Math.floor(i/3)];throw Error(`Unstable structure (mechanism) near node ${n.id} — check supports and releases`)}
+  [A[c],A[p]]=[A[p],A[c]];[b[c],b[p]]=[b[p],b[c]];
+  for(let r=c+1;r<nf;r++){const f=A[r][c]/A[c][c];if(!f)continue;for(let j=c;j<nf;j++)A[r][j]-=f*A[c][j];b[r]-=f*b[c]}}
+ const x=new Float64Array(nf);for(let r=nf-1;r>=0;r--){let v=b[r];for(let j=r+1;j<nf;j++)v-=A[r][j]*x[j];x[r]=v/A[r][r]}
+ const D=new Float64Array(nd);free.forEach((i,k)=>D[i]=x[k]);
+ const R={};M.nodes.forEach((n,i)=>{if(!n.r.some(Boolean))return;const r=[0,0,0];for(let d=0;d<3;d++){if(!n.r[d])continue;const q=3*i+d;let v=-F[q];for(let j=0;j<nd;j++)v+=K[q][j]*D[j];r[d]=v}R[n.id]=r});
+ const mres={};
+ for(const m of ms){const {g,k,fe,ld,dof}=m,c=g.c,s=g.s,dg=dof.map(i=>D[i]);
+  const dl=[c*dg[0]+s*dg[1],-s*dg[0]+c*dg[1],dg[2],c*dg[3]+s*dg[4],-s*dg[3]+c*dg[4],dg[5]];
+  const f=fe.map((v,i)=>v+k[i].reduce((a,kk,j)=>a+kk*dl[j],0));
+  mres[m.e.id]=stations(m,f,dl)}
+ return{D,R,mres,idx}}
+function stations(m,f,dl){const L=m.g.L,xs=new Set();for(let i=0;i<=40;i++)xs.add(L*i/40);const pts=m.ld.filter(q=>q.k=='pt');pts.forEach(q=>xs.add(q.a));
+ const X=[...xs].sort((a,b)=>a-b),out=[];
+ const at=(x,side)=>{let Nv=-f[0],V=f[1],Mv=-f[2]+f[1]*x;for(const q of m.ld){if(q.k=='udl'){Nv-=q.wx*x;V+=q.wy*x;Mv+=q.wy*x*x/2}else{const past=side?q.a<=x:q.a<x;if(past){Nv-=q.px;V+=q.py;Mv+=q.py*(x-q.a)}}}return{x,N:Nv,V,M:Mv}};
+ for(const x of X){if(pts.some(q=>Math.abs(q.a-x)<1e-9)&&x>0&&x<L){out.push(at(x,false));out.push(at(x,true))}else out.push(at(x,x>=L))}
+ // deflection: integrate v''=M/EI, match end displacements
+ let th=0,v=0;out[0].vi=0;for(let i=1;i<out.length;i++){const h=out[i].x-out[i-1].x;const k0=out[i-1].M/m.EI,k1=out[i].M/m.EI;v+=th*h+h*h*(2*k0+k1)/6;th+=h*(k0+k1)/2;out[i].vi=v}
+ const vL=out[out.length-1].vi,C1=(dl[4]-dl[1]-vL)/L;
+ let rel=0;for(const p of out){p.v=p.vi+dl[1]+C1*p.x;p.u=dl[0]+(dl[3]-dl[0])*p.x/L;const r=p.vi-vL*p.x/L;if(Math.abs(r)>Math.abs(rel))rel=r}
+ const ext=k=>out.reduce((a,p)=>Math.abs(p[k])>Math.abs(a)?p[k]:a,0);
+ // cantilever: one end free and connected to this member only
+ let cant=null;const deg=id=>M.members.filter(e=>e.n1==id||e.n2==id).length;const n1=N(m.e.n1),n2=N(m.e.n2);
+ if(deg(n2.id)==1&&!n2.r.some(Boolean)&&!m.e.rel1)cant=1;else if(deg(n1.id)==1&&!n1.r.some(Boolean)&&!m.e.rel2)cant=2;
+ if(cant){const root=cant==1?out[0]:out[out.length-1],th0=dl[cant==1?2:5];rel=0;for(const p of out){const r=p.v-(root.v+th0*(p.x-root.x));if(Math.abs(r)>Math.abs(rel))rel=r}}
+ return{L,st:out,f,dl,Mx:ext('M'),Vx:ext('V'),Nx:ext('N'),rel,cant:!!cant,m}}
+
+/* ---------- Results across all sets ---------- */
+let RES={},rkey='',err='';
+function sets(){return[...M.combos.map(c=>({key:'k'+c.id,name:c.name,type:c.type,lt:c.lt,f:c.f})),...M.cases.map(c=>({key:'c'+c.id,name:`${c.name} (${c.id})`,type:'case',f:{[c.id]:1}}))]}
+function solveAll(){RES={};err='';for(const s of sets()){try{RES[s.key]={...analyse(s.f),set:s}}catch(x){err=x.message;RES[s.key]=null}}
+ if(!sets().some(s=>s.key==rkey))rkey=sets()[0]?.key||'';}
+/* ---------- AS 4100:2020 steel member checks ---------- */
+const E_S=200000,G_S=80000,PHI=0.9;
+function geomOf(sec){if(sec.shape&&sec.d)return sec;const l=LIB.find(x=>x.name==sec.name);return l&&l.shape?l:null}
+function steelSec(sec){const mat=MAT(sec.mat);if(!/^(S|C)\d/.test(mat.id))return null;const g=geomOf(sec);if(!g)return null;const {shape,d,bf,tf,tw}=g;
+ const tmax=Math.max(tf,tw),fy=mat.id=='S300'?(tmax<=11?320:tmax<=17?300:280):mat.f,rt=Math.sqrt(fy/250);let A,Ix,Iy,Sx,J,Iw,bend,comp,Aw,dp,twv,ab;
+ if(shape=='SHS'){const t=tf,i=d-2*t;A=d*d-i*i;Ix=Iy=(d**4-i**4)/12;Sx=(d**3-i**3)/4;const Am=(d-t)**2;J=4*Am*Am*t/(4*(d-t));Iw=0;ab=-0.5;
+  bend=[{el:'Flange',b:i,t,ep:30,ey:40,uni:true},{el:'Web',b:i,t,ep:82,ey:115}];comp=[{b:i,t,ey:40,n:4}];Aw=2*i*t;dp=i;twv=t}
+ else{const hw=d-2*tf;A=2*bf*tf+hw*tw;Ix=(bf*d**3-(bf-tw)*hw**3)/12;Sx=bf*tf*(d-tf)+tw*hw*hw/4;J=(2*bf*tf**3+hw*tw**3)/3;Aw=d*tw;dp=hw;twv=tw;
+  if(shape=='C'){const xc=(tf*bf*bf+hw*tw*tw/2)/A;Iy=2*(tf*bf**3/12+tf*bf*(bf/2-xc)**2)+hw*tw**3/12+hw*tw*(tw/2-xc)**2;const h=d-tf;Iw=tf*bf**3*h*h/12*(3*bf*tf+2*h*tw)/(6*bf*tf+h*tw);ab=0.5;
+   bend=[{el:'Flange outstand',b:bf-tw,t:tf,ep:9,ey:16,uni:true},{el:'Web',b:hw,t:tw,ep:82,ey:115}];comp=[{b:bf-tw,t:tf,ey:16,n:2},{b:hw,t:tw,ey:45,n:1}]}
+  else{Iy=2*tf*bf**3/12+hw*tw**3/12;Iw=Iy*(d-tf)**2/4;ab=0;
+   bend=[{el:'Flange outstand',b:(bf-tw)/2,t:tf,ep:9,ey:16,uni:true},{el:'Web',b:hw,t:tw,ep:82,ey:115}];comp=[{b:(bf-tw)/2,t:tf,ey:16,n:4},{b:hw,t:tw,ey:45,n:1}]}}
+ const Zx=2*Ix/d;bend.forEach(e=>{e.le=e.b/e.t*rt;e.r=e.le/e.ey});const gv=bend.reduce((a,b)=>b.r>a.r?b:a),ls=gv.le,lsp=gv.ep,lsy=gv.ey,Zc=Math.min(Sx,1.5*Zx);
+ let Ze,cls;if(ls<=lsp){Ze=Zc;cls='Compact'}else if(ls<=lsy){Ze=Zx+(lsy-ls)/(lsy-lsp)*(Zc-Zx);cls='Non-compact'}else{Ze=gv.uni?Zx*lsy/ls:Zx*(lsy/ls)**2;cls='Slender'}
+ let Ae=A;comp.forEach(c=>{const le=c.b/c.t*rt,be=Math.min(c.b,c.b*c.ey/le);Ae-=c.n*(c.b-be)*c.t});const kf=Ae/A;
+ const wr=dp/twv*rt,av=wr>82?(82/wr)**2:1;
+ return{shape,fy,A,Ix,Iy,Zx,Sx,Ze,J,Iw,cls,gv,ls,lsp,lsy,kf,Aw,wr,av,ab,rx:Math.sqrt(Ix/A),ry:Math.sqrt(Iy/A),Ms:Ze*fy/1e6,Ns:kf*A*fy/1e3,Nt:A*fy/1e3,Vv:av*0.6*fy*Aw/1e3,mat}}
+function alphaC(ln,ab){if(ln<=0)return 1;const aa=2100*(ln-13.5)/(ln*ln-15.3*ln+2050),l=ln+aa*ab;if(l<=0)return 1;const eta=Math.max(0,0.00326*(l-13.5)),q=(l/90)**2,xi=(q+1+eta)/(2*q);return Math.min(1,xi*(1-Math.sqrt(Math.max(0,1-(90/(xi*l))**2))))}
+const desDefaults=e=>({n:1,kt:1,kl:null,kr:1,kex:1,key:1,k9:1,phi:null,...(e.des||{})});
+function klAuto(e){return M.loads.some(l=>l.on=='m'&&l.t==e.id&&l.dir!='lx')?1.4:1.0}
+function steelCheck(e,mr){if(!mr)return null;const S=steelSec(SEC(e.sec));if(!S)return null;const D=desDefaults(e),kl=D.kl==null?klAuto(e):D.kl,L=mr.L,st=mr.st;
+ const Nc=Math.max(0,...st.map(p=>-p.N)),Nt=Math.max(0,...st.map(p=>p.N)),Mmax=Math.max(...st.map(p=>Math.abs(p.M))),Vmax=Math.max(...st.map(p=>Math.abs(p.V)));
+ const lex=D.kex*L*1e3,ley=D.key*L*1e3/D.n,lnx=lex/S.rx*Math.sqrt(S.kf*S.fy/250),lny=ley/S.ry*Math.sqrt(S.kf*S.fy/250),acx=alphaC(lnx,S.ab),acy=alphaC(lny,S.ab),Ncx=acx*S.Ns,Ncy=acy*S.Ns;
+ const Ls=L/D.n,le=D.kt*kl*D.kr*Ls*1e3,Mo=Math.sqrt((Math.PI**2*E_S*S.Iy/le**2)*(G_S*S.J+Math.PI**2*E_S*S.Iw/le**2))/1e6,rr=S.Ms/Mo,as=Math.min(1,0.6*(Math.sqrt(rr*rr+3)-rr));
+ const Mat=x=>{for(let i=1;i<st.length;i++)if(st[i].x>=x-1e-9){const a=st[i-1],b=st[i],h=b.x-a.x;return Math.abs(h<1e-12?b.M:a.M+(b.M-a.M)*(x-a.x)/h)}return Math.abs(st[st.length-1].M)};
+ const segs=[];for(let k=0;k<D.n;k++){const x0=k*Ls,x1=(k+1)*Ls,Mm=Math.max(0,...st.filter(p=>p.x>=x0-1e-9&&p.x<=x1+1e-9).map(p=>Math.abs(p.M))),M2=Mat(x0+Ls/4),M3=Mat(x0+Ls/2),M4=Mat(x0+3*Ls/4),den=Math.sqrt(M2*M2+M3*M3+M4*M4),am=den>1e-9?Math.min(2.5,1.7*Mm/den):1,Mb=Math.min(am*as*S.Ms,S.Ms);segs.push({x0,x1,Mm,M2,M3,M4,am,Mb,u:(Nc>0?Nc/(PHI*Ncy):0)+Mm/(PHI*Mb)})}
+ const uSec=Math.max(...st.map(p=>Math.abs(p.N)/(PHI*(p.N<0?S.Ns:S.Nt))+Math.abs(p.M)/(PHI*S.Ms))),uV=Vmax/(PHI*S.Vv),uIn=Nc>0?Nc/(PHI*Ncx)+Mmax/(PHI*S.Ms):0,uOut=Math.max(...segs.map(s=>s.u));
+ const checks=[['Section, axial + bending','8.3.2',uSec],['Shear','5.11',uV],['Member in-plane, compression + bending','8.4.2.2',uIn],['Member out-of-plane, compression + LTB','5.6, 8.4.4.1',uOut]],gov=checks.reduce((a,b)=>b[2]>a[2]?b:a);
+ return{kind:'steel',S,D,kl,L,Nc,Nt,Mmax,Vmax,lex,ley,lnx,lny,acx,acy,Ncx,Ncy,Ls,le,Mo,as,segs,checks,util:gov[2],gov:gov[0]}}
+/* ---------- AS 1720.1:2010 timber member checks ---------- */
+const K1DEF={G:0.57,Q:0.8,W:1.0,E:1.0,O:0.8};
+const caseK1=c=>c.k1!=null&&c.k1!==''?+c.k1:K1DEF[c.type]??0.8;
+function k1For(set){let k=0;for(const id in set.f){if(!(set.f[id]>0))continue;const c=M.cases.find(x=>x.id==id);if(c)k=Math.max(k,caseK1(c))}return k||0.57}
+const isLT=set=>set.lt!=null?!!set.lt:/long|^G \(SLS\)$/i.test(set.name);
+const k12f=x=>x<=10?1:x<=20?1.5-0.05*x:200/(x*x);
+function timberSec(sec){const mat=MAT(sec.mat);if(!mat.tim)return null;const g=geomOf(sec);let b,d;if(g&&g.shape=='R'){b=g.b;d=g.d}else{d=6*sec.Z*1e3/sec.A;b=sec.A/d}return{b,d,A:b*d,Z:b*d*d/6,mat,T:mat.tim}}
+function timberCheck(e,mr,set){const S=timberSec(SEC(e.sec));if(!S||!mr)return null;const {b,d,A,Z,T}=S,D=desDefaults(e),cat=M.tcat||2,phi=D.phi!=null?D.phi:T.phis[cat-1],k1=k1For(set),k9=D.k9??1,L=mr.L,st=mr.st,r=0.25;
+ const Nc=Math.max(0,...st.map(p=>-p.N)),Nt=Math.max(0,...st.map(p=>p.N)),Mmax=Math.max(...st.map(p=>Math.abs(p.M))),Vmax=Math.max(...st.map(p=>Math.abs(p.V)));
+ const k11=T.sawn&&d>300?Math.pow(300/d,0.167):1,Lay=L*1e3/D.n,S1=1.25*(d/b)*Math.sqrt(Lay/d),rb=14.71*Math.pow(S.mat.E/T.fb,-0.48)*Math.pow(r,-0.061),k12b=k12f(rb*S1);
+ const Md=phi*k1*k9*k11*k12b*T.fb*Z/1e6,Vd=phi*k1*T.fs*(2/3)*A/1e3;
+ const S2=D.kex*L*1e3/d,S3=D.key*Lay/b,rc=11.39*Math.pow(S.mat.E/T.fc,-0.408)*Math.pow(r,-0.074),k12x=k12f(rc*S2),k12y=k12f(rc*S3),Ncx=phi*k1*k12x*T.fc*A/1e3,Ncy=phi*k1*k12y*T.fc*A/1e3,Ntd=phi*k1*k11*T.ft*A/1e3;
+ const um=Mmax/Md,checks=[['Bending','3.2.1.1',um],['Shear','3.2.5',Vmax/Vd],['Compression + bending, Eq 3.5(1)','3.5.1',Nc>0?um*um+Nc/Ncx:0],['Compression + bending, Eq 3.5(2)','3.5.1',Nc>0?um+Nc/Ncy:0],['Tension + bending','3.5.2',Nt>0?um+Nt/Ntd:0]],gov=checks.reduce((a,c)=>c[2]>a[2]?c:a);
+ return{kind:'timber',S,T,D,cat,phi,k1,k9,k11,L,Lay,S1,rb,k12b,Md,Vd,S2,S3,rc,k12x,k12y,Ncx,Ncy,Ntd,Nc,Nt,Mmax,Vmax,checks,util:gov[2],gov:gov[0]}}
+const designCheck=(e,mr,set)=>steelCheck(e,mr)||timberCheck(e,mr,set);
+function envelope(){const env={};for(const e of M.members)env[e.id]={u:0,uSet:'',uKey:'',uChk:'',kind:'',steel:false,dl:0,dlSet:'',span:geom(e).L,cant:false,j2:false};
+ for(const k in RES){const r=RES[k];if(!r)continue;for(const e of M.members){const mr=r.mres[e.id];if(!mr)continue;const o=env[e.id],tim=!!mr.m.mat.tim;
+  if(r.set.type=='ULS'){const sc=designCheck(e,mr,r.set);let u,chk;if(sc){o.kind=sc.kind;o.steel=sc.kind=='steel';u=sc.util;chk=sc.gov}else{const sec=mr.m.sec,mat=mr.m.mat;if(!(mat.f>0))continue;u=0;for(const p of mr.st)u=Math.max(u,(Math.abs(p.N)*1e3/sec.A+Math.abs(p.M)*1e3/sec.Z)/(mat.phi*mat.f));chk='Elastic stress (indicative)'}if(u>o.u||!o.uKey){o.u=u;o.uSet=r.set.name;o.uKey=k;o.uChk=chk}}
+  if(r.set.type=='SLS'){const lt=tim&&isLT(r.set),dl=mr.rel*(lt?(M.j2||2):1);if(Math.abs(dl)>Math.abs(o.dl)){o.dl=dl;o.dlSet=r.set.name+(lt?` × j2 ${M.j2||2}`:'');o.cant=mr.cant;o.j2=lt}}}}
+ return env}
+
+/* ---------- Canvas & view ---------- */
+const cv=document.getElementById('cv'),stage=document.getElementById('stage');let ctx=cv.getContext('2d');
+let V={ox:0,oy:0,s:40},W=0,H=0,tool='select',sel=null,hover=null,pend=null,mouse=null,diag='M',dscale=1,C={};
+const LS={case:'G',kind:'udl',dir:'gy',w:-2};
+function colors(){if(FORCE){C={ink:'#15191d',mute:'#5d6870',line:'#d9dde0',grid:'#eef0eb',paper:'#ffffff',load:'#d2361e',res:'#1f5fbf',resfill:'rgba(31,95,191,.16)',def:'#c2127a',sup:'#0b6e5a',sel:'#f0a400',bg:'#ffffff'};return}const p=document.getElementById('probe');for(const n of['ink','mute','line','grid','paper','load','res','resfill','def','sup','sel','bg']){p.style.color=`var(--${n})`;C[n]=getComputedStyle(p).color}}
+const sx=x=>V.ox+x*V.s,sy=y=>V.oy-y*V.s,wx=X=>(X-V.ox)/V.s,wy=Y=>(V.oy-Y)/V.s;
+function resize(){const r=stage.getBoundingClientRect(),d=devicePixelRatio||1;W=r.width;H=r.height;cv.width=W*d;cv.height=H*d;ctx.setTransform(d,0,0,d,0,0);draw()}
+function fit(top=110){if(!M.nodes.length){V={ox:W/2,oy:H/2,s:40};return draw()}const xs=M.nodes.map(n=>n.x),ys=M.nodes.map(n=>n.y);let x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+ const pad=W<520?60:115;const s=Math.min((W-2*pad)/Math.max(x1-x0,1),(H-top-70)/Math.max(y1-y0,1),160);V.s=s;V.ox=W/2-(x0+x1)/2*s;V.oy=top+(H-top-70)/2+(y0+y1)/2*s;draw()}
+function arrow(x1,y1,x2,y2,col,w=1.6){ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();const a=Math.atan2(y2-y1,x2-x1),h=7;ctx.beginPath();ctx.moveTo(x2,y2);ctx.lineTo(x2-h*Math.cos(a-.4),y2-h*Math.sin(a-.4));ctx.lineTo(x2-h*Math.cos(a+.4),y2-h*Math.sin(a+.4));ctx.fill()}
+function label(t,x,y,col,al='center',bl='middle',bold){ctx.font=`${bold?600:500} 12px "IBM Plex Sans",system-ui,sans-serif`;ctx.textAlign=al;ctx.textBaseline=bl;ctx.lineWidth=4;ctx.strokeStyle=C.paper;ctx.strokeText(t,x,y);ctx.fillStyle=col;ctx.fillText(t,x,y)}
+const f2=(v,d=2)=>(Math.abs(v)<5e-13?0:v).toFixed(d);
+function drawSupport(n){const X=sx(n.x),Y=sy(n.y),[rx,ry,rz]=n.r;ctx.strokeStyle=C.sup;ctx.fillStyle=C.sup;ctx.lineWidth=1.6;
+ if(rx&&ry&&rz){ctx.beginPath();ctx.moveTo(X-14,Y+1);ctx.lineTo(X+14,Y+1);ctx.stroke();for(let i=-14;i<=10;i+=6){ctx.beginPath();ctx.moveTo(X+i,Y+2);ctx.lineTo(X+i+5,Y+8);ctx.stroke()}return}
+ if(rx&&ry){ctx.beginPath();ctx.moveTo(X,Y);ctx.lineTo(X-9,Y+14);ctx.lineTo(X+9,Y+14);ctx.closePath();ctx.globalAlpha=.25;ctx.fill();ctx.globalAlpha=1;ctx.stroke();ctx.beginPath();ctx.moveTo(X-13,Y+14);ctx.lineTo(X+13,Y+14);ctx.stroke();return}
+ if(ry){ctx.beginPath();ctx.moveTo(X,Y);ctx.lineTo(X-9,Y+12);ctx.lineTo(X+9,Y+12);ctx.closePath();ctx.stroke();ctx.beginPath();ctx.arc(X-5,Y+15,2.5,0,7);ctx.arc(X+5,Y+15,2.5,0,7);ctx.fill();return}
+ if(rx){ctx.beginPath();ctx.moveTo(X,Y);ctx.lineTo(X-12,Y-9);ctx.lineTo(X-12,Y+9);ctx.closePath();ctx.stroke();return}
+ if(rz){ctx.strokeRect(X-6,Y-6,12,12)}}
+function draw(){if(!W)return;colors();ctx.fillStyle=C.paper;ctx.fillRect(0,0,W,H);
+ const g=M.grid;if(g*V.s>=8){ctx.fillStyle=C.grid;const step=g*V.s;for(let X=((V.ox%step)+step)%step;X<W;X+=step){ctx.fillRect(Math.round(X),0,1,H)}for(let Y=((V.oy%step)+step)%step;Y<H;Y+=step)ctx.fillRect(0,Math.round(Y),W,1)}
+ ctx.strokeStyle=C.line;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(sx(0),0);ctx.lineTo(sx(0),H);ctx.moveTo(0,sy(0));ctx.lineTo(W,sy(0));ctx.stroke();
+ const r=RES[rkey];
+ // diagrams
+ if(r&&diag!='none'){
+  if(diag=='D'){let mx=0;for(const id in r.mres)for(const p of r.mres[id].st)mx=Math.max(mx,Math.hypot(p.u,p.v));const size=Math.max(...M.nodes.map(n=>Math.abs(n.x)),...M.nodes.map(n=>Math.abs(n.y)),1);const k=mx>0?0.08*size/mx*dscale:0;
+   ctx.strokeStyle=C.def;ctx.lineWidth=2;ctx.setLineDash([6,4]);for(const e of M.members){const mr=r.mres[e.id];if(!mr)continue;const {a,c,s}=geom(e);ctx.beginPath();mr.st.forEach((p,i)=>{const X=a.x+p.x*c+k*(p.u*c-p.v*s),Y=a.y+p.x*s+k*(p.u*s+p.v*c);i?ctx.lineTo(sx(X),sy(Y)):ctx.moveTo(sx(X),sy(Y))});ctx.stroke()}ctx.setLineDash([]);
+   M.nodes.forEach((n,i)=>{const dx=r.D[3*i],dy=r.D[3*i+1];if(Math.hypot(dx,dy)*1e3>0.05&&!n.r[0]&&!n.r[1]||Math.hypot(dx,dy)*1e3>0.5)label(`dx ${f2(dx*1e3,1)}  dy ${f2(dy*1e3,1)} mm`,sx(n.x+k*dx)+8,sy(n.y+k*dy)-10,C.def,'left')})}
+  else{let mx=0;for(const id in r.mres){mx=Math.max(mx,Math.abs(r.mres[id][diag+'x']))}const size=Math.max(Math.max(...M.nodes.map(n=>n.x))-Math.min(...M.nodes.map(n=>n.x)),Math.max(...M.nodes.map(n=>n.y))-Math.min(...M.nodes.map(n=>n.y)),1);const k=mx>1e-9?0.1*size/mx*dscale:0,sgn=diag=='M'?-1:1;const seen=[];
+   for(const e of M.members){const mr=r.mres[e.id];if(!mr)continue;const {a,c,s}=geom(e);const P=mr.st.map(p=>{const o=sgn*p[diag]*k;return[sx(a.x+p.x*c-o*s),sy(a.y+p.x*s+o*c)]});
+    ctx.beginPath();ctx.moveTo(sx(a.x),sy(a.y));P.forEach(q=>ctx.lineTo(q[0],q[1]));ctx.lineTo(sx(a.x+mr.L*c),sy(a.y+mr.L*s));ctx.closePath();ctx.fillStyle=C.resfill;ctx.fill();ctx.beginPath();P.forEach((q,i)=>i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]));ctx.strokeStyle=C.res;ctx.lineWidth=1.6;ctx.stroke();
+    // labels: ends and interior extreme
+    const st=mr.st,cand=[0,st.length-1];let bi=0;st.forEach((p,i)=>{if(Math.abs(p[diag])>Math.abs(st[bi][diag]))bi=i});if(bi>0&&bi<st.length-1)cand.push(bi);
+    for(const i of cand){const v=st[i][diag];if(Math.abs(v)<mx*0.02)continue;const q=P[i];if(seen.some(z=>Math.hypot(z[0]-q[0],z[1]-q[1])<34))continue;seen.push(q);const o=sgn*v*k,off=o>=0?1:-1;label(f2(v,1),q[0]-off*s*12,q[1]-off*c*12,C.res,'center','middle',true)}}}}
+ // members
+ for(const e of M.members){const {a,b}=geom(e);const on=sel&&sel.t=='m'&&sel.id==e.id,hv=hover&&hover.t=='m'&&hover.id==e.id;ctx.strokeStyle=on?C.sel:C.ink;ctx.lineWidth=on?4:hv?3.2:2.4;ctx.beginPath();ctx.moveTo(sx(a.x),sy(a.y));ctx.lineTo(sx(b.x),sy(b.y));ctx.stroke();
+  const L=Math.hypot(b.x-a.x,b.y-a.y),c=(b.x-a.x)/L,s=(b.y-a.y)/L;
+  for(const [rl,n,d] of [[e.rel1,a,1],[e.rel2,b,-1]])if(rl){const X=sx(n.x)+d*c*11,Y=sy(n.y)-d*s*11;ctx.fillStyle=C.paper;ctx.strokeStyle=C.ink;ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(X,Y,4,0,7);ctx.fill();ctx.stroke()}
+  if(diag=='none'||!r){const t=0.22,X=sx(a.x+(b.x-a.x)*t)+s*15,Y=sy(a.y+(b.y-a.y)*t)+c*15;let ang=-Math.atan2(b.y-a.y,b.x-a.x);if(ang>Math.PI/2)ang-=Math.PI;if(ang<-Math.PI/2)ang+=Math.PI;ctx.save();ctx.translate(X,Y);ctx.rotate(ang);label(SEC(e.sec).name,0,0,C.mute);ctx.restore()}}
+ // loads (model view, or model with diagram off): show for current set's cases
+ const show=r?r.set.f:{};if(diag=='none'||!r)drawLoads(show);
+ // nodes & supports
+ for(const n of M.nodes){drawSupport(n);const on=sel&&sel.t=='n'&&sel.id==n.id,hv=hover&&hover.t=='n'&&hover.id==n.id;ctx.fillStyle=on?C.sel:C.ink;ctx.beginPath();ctx.arc(sx(n.x),sy(n.y),on||hv?5.5:3.5,0,7);ctx.fill()}
+ // reactions
+ if(r&&diag!='none'){for(const id in r.R){const n=N(+id);if(!n)continue;const [Rx,Ry,Rm]=r.R[id],X=sx(n.x),Y=sy(n.y)+22;const parts=[];if(n.r[0])parts.push(`H ${f2(Rx,1)}`);if(n.r[1])parts.push(`V ${f2(Ry,1)}`);if(n.r[2])parts.push(`M ${f2(Rm,1)}`);label(parts.join('  '),X,Y+8,C.sup,'center','top',true)}}
+ // pending member
+ if(tool=='member'&&pend&&mouse){const a=N(pend);if(a){ctx.strokeStyle=C.mute;ctx.setLineDash([5,4]);ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(sx(a.x),sy(a.y));ctx.lineTo(sx(mouse.x),sy(mouse.y));ctx.stroke();ctx.setLineDash([])}}
+ if(mouse&&(tool=='node'||tool=='member')){ctx.strokeStyle=C.mute;ctx.lineWidth=1;ctx.strokeRect(sx(mouse.x)-4,sy(mouse.y)-4,8,8)}}
+function drawLoads(f){const col=C.load;
+ for(const l of M.loads){if(!(l.case in f)||!f[l.case])continue;const fac=f[l.case],v=l.w*fac;
+  if(l.on=='n'){const n=N(l.t);if(!n)continue;const X=sx(n.x),Y=sy(n.y);
+   if(l.dir=='mz'){ctx.strokeStyle=col;ctx.lineWidth=1.6;ctx.beginPath();ctx.arc(X,Y,16,Math.PI*.2,Math.PI*1.6);ctx.stroke();label(`${f2(v,1)} kNm`,X+20,Y-18,col,'left')}
+   else{const gx=l.dir=='gx'?Math.sign(v):0,gy=l.dir=='gy'?Math.sign(v):0;arrow(X-gx*40,Y+gy*40,X-gx*6,Y+gy*6,col,2);label(`${f2(v,1)} kN`,X-gx*44,Y+gy*44+(gy?gy*8:0),col,gx?(gx>0?'right':'left'):'center')}continue}
+  const e=MEM(l.t);if(!e)continue;const {a,L,c,s}=geom(e);
+  let dx,dy;if(l.dir=='gy'){dx=0;dy=1}else if(l.dir=='gx'){dx=1;dy=0}else if(l.dir=='ly'){dx=-s;dy=c}else{dx=c;dy=s}
+  const sg=Math.sign(v)||1,len=26;
+  if(l.kind=='udl'){const n=Math.max(3,Math.round(L*V.s/26));ctx.strokeStyle=col;ctx.lineWidth=1;ctx.beginPath();const off=(t)=>[sx(a.x+t*c)-dx*sg*len,sy(a.y+t*s)+dy*sg*len];ctx.moveTo(...off(0));ctx.lineTo(...off(L));ctx.stroke();
+   for(let i=0;i<=n;i++){const t=L*i/n,[X0,Y0]=off(t);arrow(X0,Y0,sx(a.x+t*c)-dx*sg*3,sy(a.y+t*s)+dy*sg*3,col,1)}
+   const [Xm,Ym]=off(L/2);label(`${f2(v,2)} kN/m`,Xm-dx*sg*10,Ym+dy*sg*10,col,'center','middle',true)}
+  else{const X=sx(a.x+l.a*c),Y=sy(a.y+l.a*s);arrow(X-dx*sg*40,Y+dy*sg*40,X-dx*sg*5,Y+dy*sg*5,col,2);label(`${f2(v,1)} kN`,X-dx*sg*48,Y+dy*sg*48,col,'center','middle',true)}}}
+
+/* ---------- Interaction ---------- */
+function hit(X,Y){let best=null,bd=12;for(const n of M.nodes){const d=Math.hypot(sx(n.x)-X,sy(n.y)-Y);if(d<bd){bd=d;best={t:'n',id:n.id}}}if(best)return best;bd=9;
+ for(const e of M.members){const {a,b}=geom(e);const ax=sx(a.x),ay=sy(a.y),bx=sx(b.x),by=sy(b.y),vx=bx-ax,vy=by-ay,t=Math.max(0,Math.min(1,((X-ax)*vx+(Y-ay)*vy)/(vx*vx+vy*vy))),d=Math.hypot(ax+t*vx-X,ay+t*vy-Y);if(d<bd){bd=d;best={t:'m',id:e.id,u:t}}}return best}
+const snap=v=>Math.round(v/M.grid)*M.grid;
+function commit(fn){undoStack.push(JSON.stringify({M,uid}));if(undoStack.length>100)undoStack.shift();fn();changed()}
+function changed(){solveAll();draw();renderHud();renderPane();try{localStorage.setItem('frame2d',JSON.stringify({M,uid}))}catch(_){}}
+function nodeAt(x,y){return M.nodes.find(n=>Math.abs(n.x-x)<1e-6&&Math.abs(n.y-y)<1e-6)}
+let drag=null;
+cv.addEventListener('pointerdown',ev=>{const r=cv.getBoundingClientRect(),X=ev.clientX-r.left,Y=ev.clientY-r.top,h=hit(X,Y),wxv=snap(wx(X)),wyv=snap(wy(Y));cv.setPointerCapture(ev.pointerId);
+ if(ev.button==2||ev.button==1){drag={pan:true,X,Y,ox:V.ox,oy:V.oy};return}
+ if(tool=='select'){if(h){sel=h;if(h.t=='n')drag={node:h.id,X,Y,moved:false};else drag={pan:true,X,Y,ox:V.ox,oy:V.oy,click:true};tab='model'}else{sel=null;drag={pan:true,X,Y,ox:V.ox,oy:V.oy}}renderPane();draw();return}
+ if(tool=='node'){if(!nodeAt(wxv,wyv))commit(()=>{const n=addNode(M,wxv,wyv);sel={t:'n',id:n.id}});return}
+ if(tool=='member'){let id=h&&h.t=='n'?h.id:null;if(!id){const ex=nodeAt(wxv,wyv);id=ex?ex.id:null}
+  commit(()=>{if(!id){id=addNode(M,wxv,wyv).id}if(pend&&pend!=id&&!M.members.some(e=>(e.n1==pend&&e.n2==id)||(e.n1==id&&e.n2==pend))){const e=addMem(M,N(pend),N(id),lastSec());sel={t:'m',id:e.id}}pend=id});return}
+ if(tool=='support'&&h&&h.t=='n'){const seq=['000','110','111','010','100'],n=N(h.id),i=seq.indexOf(n.r.map(Number).join(''));commit(()=>{n.r=seq[(i+1)%seq.length].split('').map(Number)});return}
+ if(tool=='load'&&h){commit(()=>{if(h.t=='n'){const dir=LS.kind=='moment'?'mz':(LS.dir=='gx'||LS.dir=='lx'?'gx':'gy');M.loads.push({id:nid(),case:LS.case,on:'n',t:h.id,kind:'point',dir,w:LS.w,a:0})}
+  else{const L=geom(MEM(h.id)).L;M.loads.push({id:nid(),case:LS.case,on:'m',t:h.id,kind:LS.kind=='moment'?'point':LS.kind,dir:LS.dir,w:LS.w,a:+(Math.round(h.u*L/0.05)*0.05).toFixed(2)})}sel={t:h.t,id:h.id}});tab='model';renderPane()}});
+cv.addEventListener('pointermove',ev=>{const r=cv.getBoundingClientRect(),X=ev.clientX-r.left,Y=ev.clientY-r.top;mouse={x:snap(wx(X)),y:snap(wy(Y))};document.getElementById('status').textContent=`${f2(mouse.x)}, ${f2(mouse.y)} m · grid ${M.grid} m`;
+ if(drag&&drag.pan){V.ox=drag.ox+X-drag.X;V.oy=drag.oy+Y-drag.Y;if(Math.hypot(X-drag.X,Y-drag.Y)>3)drag.click=false;draw();return}
+ if(drag&&drag.node){const n=N(drag.node);if(Math.hypot(X-drag.X,Y-drag.Y)>4||drag.moved){if(!drag.moved){undoStack.push(JSON.stringify({M,uid}));drag.moved=true}if(!M.nodes.some(o=>o!==n&&o.x==mouse.x&&o.y==mouse.y)){n.x=mouse.x;n.y=mouse.y}if(M.members.every(e=>geom(e).L>1e-9)){solveAll()}draw()}return}
+ const h=hit(X,Y);if(JSON.stringify(h)!=JSON.stringify(hover)){hover=h;draw()}else if(tool=='node'||tool=='member')draw()});
+cv.addEventListener('pointerup',()=>{if(drag&&drag.node&&drag.moved)changed();drag=null});
+cv.addEventListener('contextmenu',e=>{e.preventDefault();pend=null;draw()});
+cv.addEventListener('pointerleave',()=>{mouse=null;hover=null;draw()});
+cv.addEventListener('wheel',ev=>{ev.preventDefault();const r=cv.getBoundingClientRect(),X=ev.clientX-r.left,Y=ev.clientY-r.top;zoomAt(X,Y,ev.deltaY<0?1.15:1/1.15)},{passive:false});
+function zoomAt(X,Y,f){const x=wx(X),y=wy(Y);V.s=Math.min(Math.max(V.s*f,4),800);V.ox=X-x*V.s;V.oy=Y+y*V.s;draw()}
+document.getElementById('zin').onclick=()=>zoomAt(W/2,H/2,1.25);document.getElementById('zout').onclick=()=>zoomAt(W/2,H/2,0.8);document.getElementById('fit').onclick=()=>fit();
+function lastSec(){const e=M.members[M.members.length-1];return e?e.sec:M.sections[0]?.id}
+function del(){if(!sel)return;commit(()=>{if(sel.t=='n'){const ids=M.members.filter(e=>e.n1==sel.id||e.n2==sel.id).map(e=>e.id);M.members=M.members.filter(e=>!ids.includes(e.id));M.nodes=M.nodes.filter(n=>n.id!=sel.id);M.loads=M.loads.filter(l=>!(l.on=='n'&&l.t==sel.id)&&!(l.on=='m'&&ids.includes(l.t)))}else{M.members=M.members.filter(e=>e.id!=sel.id);M.loads=M.loads.filter(l=>!(l.on=='m'&&l.t==sel.id))}sel=null})}
+function undo(){const s=undoStack.pop();if(!s)return;const o=JSON.parse(s);M=o.M;uid=o.uid;sel=null;pend=null;changed()}
+document.addEventListener('keydown',e=>{if(e.target.matches('input,select,textarea'))return;if((e.ctrlKey||e.metaKey)&&e.key=='z'){e.preventDefault();undo();return}
+ const k={v:'select',n:'node',m:'member',s:'support',l:'load'}[e.key.toLowerCase()];if(k)setTool(k);if(e.key=='Escape'){pend=null;sel=null;draw();renderPane()}if(e.key=='Delete'||e.key=='Backspace')del()});
+function setTool(t){tool=t;pend=null;document.querySelectorAll('#tools button').forEach(b=>b.classList.toggle('on',b.dataset.t==t));renderHud();draw()}
+document.querySelectorAll('#tools button').forEach(b=>b.onclick=()=>setTool(b.dataset.t));
+document.getElementById('undo').onclick=undo;
+document.getElementById('diag').onchange=e=>{diag=e.target.value;renderHud();draw()};
+document.getElementById('rset').onchange=e=>{rkey=e.target.value;draw();renderHud();renderPane()};
+document.getElementById('preset').onchange=e=>{const v=e.target.value;e.target.value='';if(!v)return;commit(()=>{M=PRESETS[v]()});sel=null;fit()};
+document.getElementById('openB').onclick=()=>document.getElementById('openF').click();
+document.getElementById('openF').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const o=JSON.parse(await f.text());const m=o.M||o;if(!Array.isArray(m.nodes))throw 0;commit(()=>{M=m;uid=o.uid||Math.max(0,...[...m.nodes,...m.members,...m.sections,...m.loads,...m.combos].map(x=>+x.id||0))+1});fit()}catch(_){showErr('That file is not a Frame 2D model')}e.target.value=''};
+let DL=null;try{window.claude?.use?.('downloads').then(d=>{DL=d}).catch(()=>{})}catch(_){}
+document.getElementById('saveB').onclick=()=>{const txt=JSON.stringify({M,uid},null,1);if(DL){DL.save({filename:'frame-model.json',data:new Blob([txt],{type:'application/json'})}).catch(e=>{if(e&&e.code!='declined')showErr('Could not save the file here')});return}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download='frame-model.json';a.click()};
+function showErr(t){const el=document.getElementById('err');el.textContent=t;el.hidden=!t}
+
+/* ---------- HUD ---------- */
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function caseOpts(v){return M.cases.map(c=>`<option value="${esc(c.id)}"${c.id==v?' selected':''}>${esc(c.id)} · ${esc(c.name)}</option>`).join('')}
+function renderHud(){const h=document.getElementById('hud');let s='';
+ if(tool=='load')s=`<div class="chip loadbar"><select id="lsCase" aria-label="Load case">${caseOpts(LS.case)}</select><select id="lsKind" aria-label="Load type">${[['udl','UDL (kN/m)'],['point','Point (kN)'],['moment','Moment (kNm, nodes)']].map(([v,t])=>`<option value="${v}"${LS.kind==v?' selected':''}>${t}</option>`).join('')}</select><select id="lsDir" aria-label="Direction">${[['gy','Global Y'],['gx','Global X'],['ly','Local y'],['lx','Local x']].map(([v,t])=>`<option value="${v}"${LS.dir==v?' selected':''}>${t}</option>`).join('')}</select><input id="lsW" type="number" step="0.1" value="${LS.w}" aria-label="Load value"><span style="color:var(--mute)">click a member or node</span></div>`;
+ else if(tool=='member')s=`<div class="chip">Click nodes or grid points to draw a chain. Right-click or Esc ends it.</div>`;
+ else if(tool=='node')s=`<div class="chip">Click the grid to place nodes.</div>`;
+ else if(tool=='support')s=`<div class="chip">Click a node: free → pinned → fixed → roller → slide.</div>`;
+ else{const r=RES[rkey];if(r&&diag!='none'){const nm={M:'Bending moment, kNm (drawn on tension side)',V:'Shear force, kN',N:'Axial force, kN (+ tension)',D:'Deflected shape, mm'}[diag];s=`<div class="chip"><b>${esc(r.set.name)}</b> · ${nm}</div><div class="chip"><label>Scale <input id="dsc" type="range" min="0.2" max="4" step="0.1" value="${dscale}" style="vertical-align:middle;width:90px"></label></div>`}}
+ h.innerHTML=s;showErr(err);
+ const bind=(id,k,num)=>{const el=document.getElementById(id);if(el)el.oninput=()=>{LS[k]=num?+el.value:el.value}};bind('lsCase','case');bind('lsKind','kind');bind('lsDir','dir');bind('lsW','w',1);
+ const d=document.getElementById('dsc');if(d)d.oninput=()=>{dscale=+d.value;draw()};
+ const rs=document.getElementById('rset');rs.innerHTML=`<optgroup label="Combinations">${M.combos.map(c=>`<option value="k${c.id}">${esc(c.name)} · ${c.type}</option>`).join('')}</optgroup><optgroup label="Load cases">${M.cases.map(c=>`<option value="c${esc(c.id)}">${esc(c.id)} · ${esc(c.name)}</option>`).join('')}</optgroup>`;rs.value=rkey;}
+
+/* ---------- Side panel ---------- */
+let tab='model';
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.p;renderPane()});
+const num=(v,d=2)=>Number.isFinite(v)?f2(v,d):'–';
+function secOpts(v){return M.sections.map(s=>`<option value="${s.id}"${s.id==v?' selected':''}>${esc(s.name)}</option>`).join('')}
+function renderPane(){document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.p==tab));const p=document.getElementById('pane');p.innerHTML=({model:paneModel,loads:paneLoads,sections:paneSections,results:paneResults})[tab]();bindPane(p)}
+function inspector(){if(!sel)return`<p class="note">Select a node or member on the drawing to edit it. Shortcuts: V select, N node, M member, S support, L load, Delete removes, Ctrl+Z undo.</p>`;
+ const r=RES[rkey];
+ if(sel.t=='n'){const n=N(sel.id);if(!n)return'';const ld=M.loads.filter(l=>l.on=='n'&&l.t==n.id);const i=M.nodes.indexOf(n);
+  return`<h2>Node ${n.id}</h2><div class="row"><label>x <input type="number" step="0.1" data-n="${n.id}" data-k="x" value="${n.x}"></label><label>y <input type="number" step="0.1" data-n="${n.id}" data-k="y" value="${n.y}"></label></div>
+  <div class="row">Restrained: ${['x','y','rot'].map((t,d)=>`<label><input type="checkbox" data-n="${n.id}" data-r="${d}"${n.r[d]?' checked':''}>${t}</label>`).join('')}</div>
+  ${r?`<div class="kv"><span>Displacement</span><span>dx ${num(r.D[3*i]*1e3,2)} mm, dy ${num(r.D[3*i+1]*1e3,2)} mm, θ ${num(r.D[3*i+2]*1e3,3)} mrad</span>${r.R[n.id]?`<span>Reaction</span><span>Rx ${num(r.R[n.id][0],2)} kN, Ry ${num(r.R[n.id][1],2)} kN, M ${num(r.R[n.id][2],2)} kNm</span>`:''}</div>`:''}
+  ${loadTable(ld)}<div class="row"><button data-act="del">Delete node</button></div>`}
+ const e=MEM(sel.id);if(!e)return'';const g=geom(e),ld=M.loads.filter(l=>l.on=='m'&&l.t==e.id),mr=r&&r.mres[e.id];
+ return`<h2>Member ${e.id} <span style="color:var(--mute);font-weight:400">node ${e.n1} → ${e.n2}, ${num(g.L,3)} m</span></h2>
+ <div class="row"><label>Section <select data-m="${e.id}" data-k="sec">${secOpts(e.sec)}</select></label></div>
+ <div class="row">Pinned end: <label><input type="checkbox" data-m="${e.id}" data-k="rel1"${e.rel1?' checked':''}>start</label><label><input type="checkbox" data-m="${e.id}" data-k="rel2"${e.rel2?' checked':''}>end</label></div>
+ ${designBlock(e)}
+ ${mr?`<div class="kv"><span>Max moment</span><span>${num(mr.Mx)} kNm</span><span>Max shear</span><span>${num(mr.Vx)} kN</span><span>Max axial</span><span>${num(mr.Nx)} kN</span><span>Deflection ${mr.cant?'(cantilever)':'(rel. chord)'}</span><span>${num(mr.rel*1e3,2)} mm${mr.rel?` · L/${Math.round(g.L/Math.abs(mr.rel))}`:''}</span><span>End forces (local)</span><span>N ${num(-mr.f[0],1)}, V ${num(mr.f[1],1)}, M ${num(mr.f[2],1)} / N ${num(mr.f[3],1)}, V ${num(mr.f[4],1)}, M ${num(mr.f[5],1)}</span></div>`:''}
+ ${loadTable(ld)}<div class="row"><button data-act="del">Delete member</button></div>`}
+function timberBlock(e){const T=timberSec(SEC(e.sec));if(!T)return`<p class="note">Design checks run for steel library sections and MGP, F17 and LVL timber. This section gets an indicative elastic stress ratio only.</p>`;const D=desDefaults(e);
+ const inp=(k,lab,v,ph='',st=0.05)=>`<label>${lab} <input type="number" step="${st}" min="${k=='n'?1:0.1}" data-d="${k}" data-me="${e.id}" value="${v==null?'':v}" placeholder="${ph}"></label>`;
+ let h=`<h2>AS 1720.1 design</h2><div class="row des">${inp('n','Segments',D.n,'',1)}${inp('kex','g<sub>13</sub> in-plane',D.kex)}${inp('key','k<sub>e</sub> out-of-plane',D.key)}</div><div class="row des">${inp('k9','k<sub>9</sub>',D.k9)}${inp('phi','φ',D.phi,'cat '+(M.tcat||2)+': '+T.T.phis[(M.tcat||2)-1],0.01)}</div><p class="note">Segments set L<sub>ay</sub>, the spacing of lateral restraints to the compression edge (flooring nailed at close centres: use many segments).</p>`;
+ const cur=RES[rkey],key=cur&&cur.set.type=='ULS'?rkey:envelope()[e.id].uKey,r=RES[key];const tc=r&&timberCheck(e,r.mres[e.id],r.set);if(!tc)return h;
+ h+=`<div class="kv"><span>k<sub>1</sub> (${esc(r.set.name)})</span><span>${tc.k1}</span><span>φ, k<sub>12</sub> bending</span><span>${tc.phi}, ${num(tc.k12b,3)} (ρ<sub>b</sub>S<sub>1</sub> ${num(tc.rb*tc.S1,1)})</span><span>φM<sub>d</sub></span><span>${num(tc.Md,2)} kNm</span><span>φV<sub>d</sub></span><span>${num(tc.Vd,2)} kN</span><span>φN<sub>c,x</sub> / φN<sub>c,y</sub></span><span>${num(tc.Ncx,1)} / ${num(tc.Ncy,1)} kN</span><span>φN<sub>t</sub></span><span>${num(tc.Ntd,1)} kN</span></div>`;
+ h+=`<div class="scroll"><table><tr><th>Check, ${esc(r.set.name)}</th><th>Cl.</th><th>Util.</th></tr>${tc.checks.map(c=>`<tr><td>${c[0]}</td><td>${c[1]}</td><td class="n ${c[2]>1?'bad':'ok'}">${num(c[2],2)}</td></tr>`).join('')}</table></div>`;return h}
+function designBlock(e){const S=steelSec(SEC(e.sec));if(!S)return timberBlock(e);const D=desDefaults(e);
+ const inp=(k,lab,v,ph='')=>`<label>${lab} <input type="number" step="${k=='n'?1:0.05}" min="${k=='n'?1:0.1}" data-d="${k}" data-me="${e.id}" value="${v==null?'':v}" placeholder="${ph}"></label>`;
+ let h=`<h2>AS 4100 design</h2><div class="row des">${inp('n','Segments',D.n)}${inp('kt','k<sub>t</sub>',D.kt)}${inp('kl','k<sub>l</sub>',D.kl,'auto '+klAuto(e))}${inp('kr','k<sub>r</sub>',D.kr)}</div><div class="row des">${inp('kex','k<sub>e</sub> in-plane',D.kex)}${inp('key','k<sub>e</sub> out-of-plane',D.key)}</div><p class="note">Segments are equal lengths between lateral restraints; they set the LTB length and the out-of-plane buckling length.</p>`;
+ const cur=RES[rkey],key=cur&&cur.set.type=='ULS'?rkey:envelope()[e.id].uKey,r=RES[key];const sc=r&&steelCheck(e,r.mres[e.id]);if(!sc)return h;
+ h+=`<div class="kv"><span>f<sub>y</sub>, class</span><span>${S.fy} MPa, ${S.cls}</span><span>φM<sub>s</sub></span><span>${num(PHI*S.Ms,1)} kNm</span><span>φM<sub>b</sub> (min)</span><span>${num(PHI*Math.min(...sc.segs.map(s=>s.Mb)),1)} kNm (α<sub>s</sub> ${num(sc.as,2)}, α<sub>m</sub> ${sc.segs.map(s=>num(s.am,2)).join(', ')})</span><span>φN<sub>c,x</sub> / φN<sub>c,y</sub></span><span>${num(PHI*sc.Ncx,0)} / ${num(PHI*sc.Ncy,0)} kN</span><span>φN<sub>t</sub></span><span>${num(PHI*S.Nt,0)} kN</span><span>φV<sub>v</sub></span><span>${num(PHI*S.Vv,1)} kN</span></div>`;
+ h+=`<div class="scroll"><table><tr><th>Check, ${esc(r.set.name)}</th><th>Cl.</th><th>Util.</th></tr>${sc.checks.map(c=>`<tr><td>${c[0]}</td><td>${c[1]}</td><td class="n ${c[2]>1?'bad':'ok'}">${num(c[2],2)}</td></tr>`).join('')}</table></div>`;return h}
+function loadTable(ld){if(!ld.length)return`<p class="note">No loads here. Use the Load tool to add one.</p>`;
+ return`<h2>Loads</h2><div class="scroll"><table><tr><th>Case</th><th>Type</th><th>Dir</th><th>Value</th><th>at (m)</th><th></th></tr>${ld.map(l=>`<tr><td><select data-l="${l.id}" data-k="case">${caseOpts(l.case)}</select></td><td>${l.on=='n'?(l.dir=='mz'?'Moment':'Point'):`<select data-l="${l.id}" data-k="kind"><option value="udl"${l.kind=='udl'?' selected':''}>UDL</option><option value="point"${l.kind=='point'?' selected':''}>Point</option></select>`}</td><td>${l.dir=='mz'?'–':`<select data-l="${l.id}" data-k="dir">${(l.on=='n'?[['gy','GY'],['gx','GX']]:[['gy','GY'],['gx','GX'],['ly','ly'],['lx','lx']]).map(([v,t])=>`<option value="${v}"${l.dir==v?' selected':''}>${t}</option>`).join('')}</select>`}</td><td><input type="number" step="0.1" data-l="${l.id}" data-k="w" value="${l.w}"></td><td>${l.on=='m'&&l.kind=='point'?`<input type="number" step="0.1" data-l="${l.id}" data-k="a" value="${l.a}">`:''}</td><td><button class="x" data-dl="${l.id}" aria-label="Delete load">✕</button></td></tr>`).join('')}</table></div><p class="note">Global Y is up: gravity loads are negative.</p>`}
+function paneModel(){return inspector()+`<h2>Nodes</h2><div class="scroll"><table><tr><th>#</th><th>x (m)</th><th>y (m)</th><th>Fix x</th><th>Fix y</th><th>Fix θ</th></tr>${M.nodes.map(n=>`<tr><td>${n.id}</td><td><input type="number" step="0.1" data-n="${n.id}" data-k="x" value="${n.x}"></td><td><input type="number" step="0.1" data-n="${n.id}" data-k="y" value="${n.y}"></td>${[0,1,2].map(d=>`<td><input type="checkbox" data-n="${n.id}" data-r="${d}"${n.r[d]?' checked':''} aria-label="Restraint"></td>`).join('')}</tr>`).join('')}</table></div>
+ <h2>Members</h2><div class="scroll"><table><tr><th>#</th><th>Nodes</th><th>L (m)</th><th>Section</th><th>Pin start</th><th>Pin end</th></tr>${M.members.map(e=>`<tr><td>${e.id}</td><td>${e.n1}→${e.n2}</td><td class="n">${num(geom(e).L,2)}</td><td><select data-m="${e.id}" data-k="sec">${secOpts(e.sec)}</select></td><td><input type="checkbox" data-m="${e.id}" data-k="rel1"${e.rel1?' checked':''} aria-label="Pin start"></td><td><input type="checkbox" data-m="${e.id}" data-k="rel2"${e.rel2?' checked':''} aria-label="Pin end"></td></tr>`).join('')}</table></div>
+ <h2>Settings</h2><div class="row"><label>Grid snap <input type="number" step="0.05" min="0.05" id="sGrid" value="${M.grid}"> m</label></div><div class="row"><label>Deflection limit span / <input type="number" step="10" min="1" id="sDefl" value="${M.defl}"></label></div><div class="row"><label>Timber application category <select id="sCat">${[1,2,3].map(c=>`<option${(M.tcat||2)==c?' selected':''}>${c}</option>`).join('')}</select></label><label>Creep j<sub>2</sub> <input type="number" step="0.1" min="1" id="sJ2" value="${M.j2||2}"></label></div><p class="note">AS 1720.1 Table 2.1 categories: 1 secondary members and house members whose failure affects under 25 m²; 2 primary members; 3 post-disaster structures. j<sub>2</sub> multiplies long-term SLS deflection of timber members (Cl 2.4.1.2).</p>`}
+function paneLoads(){const cs=M.cases;return`<h2>Load cases</h2><div class="scroll"><table><tr><th>ID</th><th>Name</th><th>Type</th><th>Self-weight</th><th>k<sub>1</sub> timber</th><th></th></tr>${cs.map(c=>`<tr><td>${esc(c.id)}</td><td><input data-c="${esc(c.id)}" data-k="name" value="${esc(c.name)}" style="width:9em"></td><td><select data-c="${esc(c.id)}" data-k="type">${[['G','Permanent G'],['Q','Imposed Q'],['W','Wind Wu'],['E','Earthquake'],['O','Other']].map(([v,t])=>`<option value="${v}"${c.type==v?' selected':''}>${t}</option>`).join('')}</select></td><td><input type="checkbox" data-c="${esc(c.id)}" data-k="sw"${c.sw?' checked':''} aria-label="Self-weight"></td><td><input type="number" step="0.01" min="0.5" max="1" data-c="${esc(c.id)}" data-k="k1" value="${caseK1(c)}" style="width:4.5em" aria-label="k1"></td><td>${cs.length>1?`<button class="x" data-dc="${esc(c.id)}" aria-label="Delete case">✕</button>`:''}</td></tr>`).join('')}</table></div><div class="row"><button data-act="addcase">Add load case</button></div>
+ <h2>Combinations</h2><div class="scroll"><table><tr><th>Name</th><th>Type</th>${cs.map(c=>`<th>${esc(c.id)}</th>`).join('')}<th>Long-term</th><th></th></tr>${M.combos.map(k=>`<tr><td><input data-k2="${k.id}" data-k="name" value="${esc(k.name)}" style="width:10em"></td><td><select data-k2="${k.id}" data-k="type"><option${k.type=='ULS'?' selected':''}>ULS</option><option${k.type=='SLS'?' selected':''}>SLS</option></select></td>${cs.map(c=>`<td><input type="number" step="0.05" data-k2="${k.id}" data-f="${esc(c.id)}" value="${k.f[c.id]||0}" style="width:4.2em"></td>`).join('')}<td>${k.type=='SLS'?`<input type="checkbox" data-k2="${k.id}" data-k="lt"${isLT(k)?' checked':''} aria-label="Long-term">`:''}</td><td><button class="x" data-dk="${k.id}" aria-label="Delete combination">✕</button></td></tr>`).join('')}</table></div>
+ <div class="row"><button data-act="addcombo">Add combination</button><button data-act="std">AS/NZS 1170.0 set (floor)</button><button data-act="stdroof">AS/NZS 1170.0 set (roof)</button></div>
+ <p class="note">Standard sets follow AS/NZS 1170.0:2002 Table 4.1: 1.35G, 1.2G + 1.5Q, 1.2G + Wu + ψcQ, 0.9G + Wu, and G + ψsQ / G + ψlQ for serviceability (floors ψc 0.4, ψs 0.7, ψl 0.4; roofs ψc 0, ψs 0.7, ψl 0). Wind cases should hold ultimate wind; check ψ values for your occupancy.</p>
+ <h2>All loads</h2>${loadTableAll()}`}
+function loadTableAll(){if(!M.loads.length)return`<p class="note">No loads yet.</p>`;return`<div class="scroll"><table><tr><th>On</th><th>Case</th><th>Kind</th><th>Dir</th><th>Value</th><th></th></tr>${M.loads.map(l=>`<tr><td>${l.on=='n'?'Node':'Member'} ${l.t}</td><td>${esc(l.case)}</td><td>${l.dir=='mz'?'moment':l.kind}${l.kind=='point'&&l.on=='m'?' @ '+l.a+' m':''}</td><td>${l.dir}</td><td><input type="number" step="0.1" data-l="${l.id}" data-k="w" value="${l.w}"></td><td><button class="x" data-dl="${l.id}" aria-label="Delete load">✕</button></td></tr>`).join('')}</table></div>`}
+function paneSections(){return`<h2>Sections in this model</h2><div class="scroll"><table><tr><th>Name</th><th>Material</th><th>A mm²</th><th>I 10⁶mm⁴</th><th>Z 10³mm³</th><th>kg/m</th><th></th></tr>${M.sections.map(s=>`<tr><td><input data-s="${s.id}" data-k="name" value="${esc(s.name)}" style="width:8.5em"></td><td><select data-s="${s.id}" data-k="mat">${MATS.map(m=>`<option value="${m.id}"${m.id==s.mat?' selected':''}>${m.id}</option>`).join('')}</select></td>${['A','I','Z','m'].map(k=>`<td><input type="number" step="any" data-s="${s.id}" data-k="${k}" value="${s[k]}" style="width:5em"></td>`).join('')}<td>${M.members.some(e=>e.sec==s.id)||M.sections.length<2?'':`<button class="x" data-ds="${s.id}" aria-label="Delete section">✕</button>`}</td></tr>`).join('')}</table></div>
+ <h2>Add a section</h2><div class="row"><select id="libSel" aria-label="Library section">${['UB','UC','PFC','SHS','MGP10','LVL'].map(g=>`<optgroup label="${g}">${LIB.filter(s=>s.name.includes(g)).map(s=>`<option>${s.name}</option>`).join('')}</optgroup>`).join('')}</select><button data-act="addlib">Add</button></div>
+ <div class="row"><label>Rectangle d <input type="number" id="rd" value="200" style="width:5em"></label><label>b <input type="number" id="rb" value="45" style="width:5em"> mm</label><select id="rm" aria-label="Material">${MATS.map(m=>`<option value="${m.id}">${m.id}</option>`).join('')}</select><button data-act="addrect">Add</button></div>
+ <h2>Materials</h2><div class="scroll"><table><tr><th>ID</th><th>E (MPa)</th><th>Strength (MPa)</th><th>φ (timber: cat 1/2/3)</th></tr>${MATS.map(m=>`<tr><td title="${esc(m.name)}">${m.id}</td><td class="n">${m.E}</td><td class="n">${m.tim?`f'b ${m.tim.fb}, f't ${m.tim.ft}, f'c ${m.tim.fc}, f's ${m.tim.fs}`:m.f?'fy '+m.f:'–'}</td><td class="n">${m.tim?m.tim.phis.join(' / '):m.phi}</td></tr>`).join('')}</table></div>
+ <p class="note">Steel sections: typical AS/NZS 3679.1 values, Z = 2I/d. Timber: AS 1720.1 Table H2.1/H3.1 characteristic values; LVL13 is generic, so use your supplier's values. SHS values are calculated with square corners and run a few percent high. Check every property against current manufacturer tables before relying on results.</p>`}
+function paneResults(){const r=RES[rkey];if(!r)return`<p class="note">${err?esc(err):'No results yet.'}</p>`;const env=envelope();
+ return`<h2>Design summary, all combinations</h2><div class="scroll"><table><tr><th>Member</th><th>Section</th><th>ULS util.</th><th>Governs</th><th>δ SLS</th><th>Span/δ</th></tr>${M.members.map(e=>{const o=env[e.id],L=o.span,lim=M.defl,ratio=o.dl?L/Math.abs(o.dl):Infinity;return`<tr><td>${e.id}</td><td>${esc(SEC(e.sec).name)}</td><td class="n ${o.u>1?'bad':'ok'}" title="${esc(o.uSet)}">${o.uKey?num(o.u,2):'–'}</td><td style="white-space:normal;min-width:9em">${esc(o.uChk||'–')}<br><span style="color:var(--mute)">${esc(o.uSet)}</span></td><td class="n">${num(o.dl*1e3,1)} mm</td><td class="n ${ratio<lim?'bad':'ok'}" title="${esc(o.dlSet)}">${Number.isFinite(ratio)?'L/'+Math.round(ratio):'–'}${o.cant?' (cant.)':''}</td></tr>`}).join('')}</table></div>
+ <p class="note">Steel library sections are checked to AS 4100:2020: section and member capacity in bending, compression and shear, and combined actions (linear interaction, Cl 8.3.2, 8.4.2.2, 8.4.4.1). Set restraint segments and effective length factors per member in the Model tab. MGP10, MGP12, F17 and LVL timber are checked to AS 1720.1:2010 (bending with k<sub>12</sub>, shear, compression, tension, combined Cl 3.5), with k<sub>1</sub> from the load cases and j<sub>2</sub> creep on long-term deflection. Concrete and custom sections get an indicative (N/A + M/Z)/φf ratio only. Use Report for the full calculation sheets. Deflection limit L/${M.defl}; cantilever deflection is the tip movement relative to the root.</p>
+ <h2>${esc(r.set.name)}</h2><h2>Reactions</h2><div class="scroll"><table><tr><th>Node</th><th>Rx kN</th><th>Ry kN</th><th>M kNm</th></tr>${Object.entries(r.R).map(([id,v])=>`<tr><td>${id}</td>${v.map(x=>`<td class="n">${num(x,2)}</td>`).join('')}</tr>`).join('')}<tr><td><b>Sum</b></td>${[0,1].map(d=>`<td class="n"><b>${num(Object.values(r.R).reduce((a,v)=>a+v[d],0),2)}</b></td>`).join('')}<td></td></tr></table></div>
+ <h2>Member actions</h2><div class="scroll"><table><tr><th>Member</th><th>M* kNm</th><th>V* kN</th><th>N* kN</th><th>δ mm</th></tr>${M.members.map(e=>{const m=r.mres[e.id];return m?`<tr><td>${e.id}</td><td class="n">${num(m.Mx,1)}</td><td class="n">${num(m.Vx,1)}</td><td class="n">${num(m.Nx,1)}</td><td class="n">${num(m.rel*1e3,1)}</td></tr>`:''}).join('')}</table></div>
+ <details><summary>Node displacements</summary><div class="scroll"><table><tr><th>Node</th><th>dx mm</th><th>dy mm</th><th>θ mrad</th></tr>${M.nodes.map((n,i)=>`<tr><td>${n.id}</td><td class="n">${num(r.D[3*i]*1e3,2)}</td><td class="n">${num(r.D[3*i+1]*1e3,2)}</td><td class="n">${num(r.D[3*i+2]*1e3,3)}</td></tr>`).join('')}</table></div></details>
+ <p class="note">Linear elastic, first-order analysis. No P-Δ effects, no shear deformation. Sign: N positive in tension; moments drawn on the tension side.</p>`}
+function bindPane(p){
+ p.querySelectorAll('[data-n]').forEach(el=>el.onchange=()=>commit(()=>{const n=N(+el.dataset.n);if(el.dataset.r!=null)n.r[+el.dataset.r]=el.checked?1:0;else n[el.dataset.k]=+el.value}));
+ p.querySelectorAll('[data-m]').forEach(el=>el.onchange=()=>commit(()=>{const e=MEM(+el.dataset.m);if(el.type=='checkbox')e[el.dataset.k]=el.checked;else e.sec=+el.value}));
+ p.querySelectorAll('[data-l]').forEach(el=>el.onchange=()=>commit(()=>{const l=M.loads.find(x=>x.id==+el.dataset.l),k=el.dataset.k;l[k]=el.type=='number'?+el.value:el.value}));
+ p.querySelectorAll('[data-dl]').forEach(el=>el.onclick=()=>commit(()=>{M.loads=M.loads.filter(l=>l.id!=+el.dataset.dl)}));
+ p.querySelectorAll('[data-c]').forEach(el=>el.onchange=()=>commit(()=>{const c=M.cases.find(x=>x.id==el.dataset.c);c[el.dataset.k]=el.type=='checkbox'?el.checked:el.type=='number'?Math.min(1.2,Math.max(0.4,+el.value||0.57)):el.value}));
+ p.querySelectorAll('[data-dc]').forEach(el=>el.onclick=()=>commit(()=>{const id=el.dataset.dc;M.cases=M.cases.filter(c=>c.id!=id);M.loads=M.loads.filter(l=>l.case!=id);M.combos.forEach(k=>delete k.f[id]);if(LS.case==id)LS.case=M.cases[0].id}));
+ p.querySelectorAll('[data-k2]').forEach(el=>el.onchange=()=>commit(()=>{const k=M.combos.find(x=>x.id==+el.dataset.k2);if(el.dataset.f)k.f[el.dataset.f]=+el.value;else k[el.dataset.k]=el.type=='checkbox'?el.checked:el.value}));
+ p.querySelectorAll('[data-dk]').forEach(el=>el.onclick=()=>commit(()=>{M.combos=M.combos.filter(k=>k.id!=+el.dataset.dk)}));
+ p.querySelectorAll('[data-s]').forEach(el=>el.onchange=()=>commit(()=>{const s=SEC(+el.dataset.s);s[el.dataset.k]=el.type=='number'?Math.max(+el.value,1e-6):el.value}));
+ p.querySelectorAll('[data-ds]').forEach(el=>el.onclick=()=>commit(()=>{M.sections=M.sections.filter(s=>s.id!=+el.dataset.ds)}));
+ p.querySelectorAll('[data-act]').forEach(el=>el.onclick=()=>{const a=el.dataset.act;
+  if(a=='del')return del();
+  commit(()=>{if(a=='addcase'){let i=1;while(M.cases.some(c=>c.id=='L'+i))i++;M.cases.push({id:'L'+i,name:'Case '+i,type:'O',sw:false})}
+   if(a=='addcombo'){M.combos.push({id:nid(),name:'New combination',type:'ULS',f:{}})}
+   if(a=='std'||a=='stdroof')stdCombos(M,a=='stdroof');
+   if(a=='addlib'){const s=secFromLib(document.getElementById('libSel').value);M.sections.push(s);if(sel&&sel.t=='m')MEM(sel.id).sec=s.id}
+   if(a=='addrect'){const d=+document.getElementById('rd').value,b=+document.getElementById('rb').value;if(d>0&&b>0)M.sections.push({id:nid(),...rect(b,d,document.getElementById('rm').value)})}})});
+ const g=document.getElementById('sGrid');if(g)g.onchange=()=>commit(()=>{M.grid=Math.max(+g.value||0.5,0.01)});
+ p.querySelectorAll('[data-d]').forEach(el=>el.onchange=()=>commit(()=>{const e=MEM(+el.dataset.me),k=el.dataset.d,D=desDefaults(e);let v=el.value===''?null:+el.value;if(k=='n')v=Math.max(1,Math.round(v||1));else if(v!=null)v=Math.max(v,k=='phi'?0.3:0.1);if(k=='phi'&&v!=null)v=Math.min(v,1);if(v==null&&k!='kl'&&k!='phi')v=1;D[k]=v;e.des=D}));
+ const sc=document.getElementById('sCat');if(sc)sc.onchange=()=>commit(()=>{M.tcat=+sc.value});const j2=document.getElementById('sJ2');if(j2)j2.onchange=()=>commit(()=>{M.j2=Math.max(1,+j2.value||2)});
+ const dl=document.getElementById('sDefl');if(dl)dl.onchange=()=>commit(()=>{M.defl=Math.max(+dl.value||250,1)})}
+
+/* ---------- Calculation report ---------- */
+const REPCSS=`.rep{background:#fff;color:#16191c;max-width:210mm;margin:0 auto;padding:16mm 15mm;font:10pt/1.45 "IBM Plex Sans",Arial,sans-serif;box-shadow:0 1px 4px #0003}
+.rep h1{font-size:19pt;line-height:1.1;margin:0 0 4mm;letter-spacing:-.01em;white-space:normal}
+.rep h2{font-size:12.5pt;margin:8mm 0 3mm;border-bottom:1.5px solid #16191c;padding-bottom:1mm;break-after:avoid}
+.rep h3{font-size:10.5pt;margin:5mm 0 2mm;break-after:avoid}
+.rep p{margin:1.5mm 0}
+.rep table{border-collapse:collapse;width:100%;margin:1.5mm 0 3mm;font-size:8.8pt;font-variant-numeric:tabular-nums}
+.rep th,.rep td{border:.5pt solid #b9bfc4;padding:.8mm 1.5mm;text-align:left;vertical-align:top;white-space:normal;color:#16191c}
+.rep th{background:#eef0f1;font-weight:600}
+.rep td.n{text-align:right;white-space:nowrap}
+.rep .tb td{border:.8pt solid #16191c;width:33%}
+.rep figure{margin:2mm 0 4mm;break-inside:avoid}
+.rep figure img{width:100%;border:.5pt solid #b9bfc4;display:block}
+.rep figcaption{font-size:8.5pt;color:#555;margin-top:1mm}
+.rep .pass{color:#0b7a43;font-weight:700}.rep .fail{color:#c1271a;font-weight:700}
+.rep .note{font-size:8.5pt;color:#444}
+.rep .blk{break-inside:avoid}
+.rep .scroll{overflow-x:auto}
+.rep .ref{color:#5d6870;white-space:nowrap}
+@media(max-width:600px){.rep{padding:6mm 4mm}}
+@media print{@page{size:A4;margin:12mm}body>*:not(#repOv){display:none!important}html,body{height:auto!important;overflow:visible!important;display:block!important;background:#fff!important;padding:0!important}#repOv{position:static!important;overflow:visible!important;background:#fff!important}.repbar{display:none!important}.repwrap{padding:0!important}.rep{box-shadow:none;padding:0;max-width:none}}`;
+let FORCE=false;
+function shot(d,key){const sv={ctx,W,H,V:{...V},diag,rkey,sel,hover,pend,mouse,dscale};const oc=document.createElement('canvas');oc.width=1800;oc.height=960;ctx=oc.getContext('2d');ctx.setTransform(2,0,0,2,0,0);W=900;H=480;FORCE=true;sel=hover=pend=mouse=null;diag=d;rkey=key;dscale=1;
+ let url='';try{fit(36);url=oc.toDataURL('image/png')}finally{({ctx,W,H,diag,rkey,sel,hover,pend,mouse,dscale}=sv);V=sv.V;FORCE=false;draw()}return url}
+const isNum=s=>/^-?[\d.,]+( mm)?$/.test(String(s));
+const RT=(heads,rows,al=true)=>`<div class="scroll"><table><thead><tr>${heads.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td${al&&isNum(c)?' class="n"':''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const PF=u=>`<span class="${u<=1?'pass':'fail'}">${u<=1?'OK':'FAILS'}</span>`;
+const supName=r=>({'000':'–','110':'Pinned','111':'Fixed','010':'Roller (vertical)','100':'Roller (horizontal)','001':'Rotation only','011':'Vertical + rotation','101':'Horizontal + rotation'})[r.map(Number).join('')];
+function timberSheet(e,o){const r=RES[o.uKey];if(!r)return'';const tc=timberCheck(e,r.mres[e.id],r.set);if(!tc)return'';const T=tc.T,S=tc.S,sec=SEC(e.sec),fmt=(v,d=1)=>num(v,d);
+ const rows=[['<b>Design actions</b>',esc(o.uSet),''],['N* compression / tension',`${fmt(tc.Nc,2)} / ${fmt(tc.Nt,2)} kN`,''],['M* max',`${fmt(tc.Mmax,2)} kNm`,''],['V* max',`${fmt(tc.Vmax,2)} kN`,''],
+ ['<b>Section</b>',`${esc(sec.name)}: ${fmt(S.d,0)} × ${fmt(S.b,0)} mm, ${esc(S.mat.name)}`,''],
+ ["f'<sub>b</sub> / f'<sub>t</sub> / f'<sub>c</sub> / f'<sub>s</sub> / E",`${T.fb} / ${T.ft} / ${T.fc} / ${T.fs} / ${S.mat.E} MPa`,T.sawn?'Tables H2.1, H3.1':'Supplier data'],
+ ['Z = bd²/6, A = bd',`${fmt(S.Z/1e3,0)} ×10³ mm³, ${fmt(S.A,0)} mm²`,''],
+ ['φ (category '+tc.cat+')',String(tc.phi),'Table 2.1'],['k<sub>1</sub> (shortest-duration action in combination)',String(tc.k1),'2.4.1.1, Table 2.3'],['k<sub>4</sub> (seasoned), k<sub>6</sub> (normal temperature)','1.0, 1.0','2.4.2, 2.4.3'],['k<sub>9</sub>',String(tc.k9),'2.4.5'],['k<sub>11</sub> size factor',fmt(tc.k11,3),'2.4.6'],
+ ['<b>Bending</b>','',''],['L<sub>ay</sub> (compression edge restraint spacing)',`${fmt(tc.Lay,0)} mm`,''],['S<sub>1</sub> = 1.25 (d/b)(L<sub>ay</sub>/d)<sup>0.5</sup>',fmt(tc.S1,2),'3.2.3.2'],['ρ<sub>b</sub> (r = 0.25)',fmt(tc.rb,3),'E2'],['k<sub>12</sub>',`${fmt(tc.k12b,3)} (ρ<sub>b</sub>S<sub>1</sub> = ${fmt(tc.rb*tc.S1,2)})`,'3.2.4'],
+ ['φM<sub>d</sub> = φ k<sub>1</sub> k<sub>4</sub> k<sub>6</sub> k<sub>9</sub> k<sub>11</sub> k<sub>12</sub> f\'<sub>b</sub> Z',`${fmt(tc.Md,2)} kNm`,'3.2.1.1'],
+ ['<b>Shear</b>','',''],['φV<sub>d</sub> = φ k<sub>1</sub> k<sub>4</sub> k<sub>6</sub> f\'<sub>s</sub> (2bd/3)',`${fmt(tc.Vd,2)} kN`,'3.2.5'],
+ ['<b>Axial</b>','',''],['S<sub>2</sub> = g<sub>13</sub> L/d, S<sub>3</sub> = k<sub>e</sub> L<sub>ay</sub>/b',`${fmt(tc.S2,1)}, ${fmt(tc.S3,1)}`,'3.3.2.2'],['ρ<sub>c</sub>; k<sub>12</sub> x / y',`${fmt(tc.rc,3)}; ${fmt(tc.k12x,3)} / ${fmt(tc.k12y,3)}`,'E2, 3.3.3'],
+ ['φN<sub>c,x</sub> / φN<sub>c,y</sub> = φ k<sub>1</sub> k<sub>4</sub> k<sub>6</sub> k<sub>12</sub> f\'<sub>c</sub> A',`${fmt(tc.Ncx,1)} / ${fmt(tc.Ncy,1)} kN`,'3.3.1.1'],['φN<sub>t</sub> = φ k<sub>1</sub> k<sub>4</sub> k<sub>6</sub> k<sub>11</sub> f\'<sub>t</sub> A',`${fmt(tc.Ntd,1)} kN`,'3.4.1'],
+ ['<b>Utilisation</b>','',''],...tc.checks.map(c=>[c[0],`${fmt(c[2],2)} ${PF(c[2])}`,c[1]])];
+ return`<div class="blk"><h3>Member ${e.id}: ${esc(sec.name)}, L = ${num(tc.L,2)} m — governing ${fmt(tc.util,2)} ${PF(tc.util)}</h3>${RT(['Item','Value','AS 1720.1 cl.'],rows.map(r=>[r[0],r[1],`<span class="ref">${r[2]}</span>`]),false)}</div>`}
+function calcSheet(e,o){const r=RES[o.uKey];if(!r)return'';if(o.kind=='timber')return timberSheet(e,o);const sc=steelCheck(e,r.mres[e.id]);if(!sc)return'';const S=sc.S,sec=SEC(e.sec),D=sc.D,fmt=(v,d=1)=>num(v,d);
+ const rows=[
+ ['<b>Design actions</b>',`${esc(o.uSet)}`,''],
+ ['N* compression / tension',`${fmt(sc.Nc)} / ${fmt(sc.Nt)} kN`,''],['M*x max',`${fmt(sc.Mmax)} kNm`,''],['V* max',`${fmt(sc.Vmax)} kN`,''],
+ ['<b>Section</b>',`${esc(sec.name)}, ${esc(S.mat.name)}`,''],
+ ['f<sub>y</sub>',`${S.fy} MPa`,S.mat.id=='S300'?'AS/NZS 3679.1':'AS/NZS 1163'],
+ ['Governing element λe = (b/t)√(fy/250)',`${S.gv.el}: ${fmt(S.ls)} (λep ${S.lsp}, λey ${S.lsy})`,'Table 5.2'],
+ ['Classification',S.cls,'5.2.2'],
+ ['Z<sub>x</sub> / S<sub>x</sub> / Z<sub>e</sub>',`${fmt(S.Zx/1e3,0)} / ${fmt(S.Sx/1e3,0)} / ${fmt(S.Ze/1e3,0)} ×10³ mm³`,'5.2.3–5.2.5'],
+ ['φM<sub>s</sub> = φ f<sub>y</sub> Z<sub>e</sub>',`${fmt(PHI*S.Ms)} kNm`,'5.2.1'],
+ ['Form factor k<sub>f</sub>',fmt(S.kf,3),'6.2.2'],
+ ['φN<sub>s</sub> = φ k<sub>f</sub> A<sub>n</sub> f<sub>y</sub>',`${fmt(PHI*S.Ns)} kN`,'6.2.1'],
+ ['φN<sub>t</sub> = φ A<sub>g</sub> f<sub>y</sub> (yield)',`${fmt(PHI*S.Nt)} kN`,'7.2'],
+ ['<b>Compression</b>','',''],
+ ['In-plane: l<sub>e,x</sub>, λ<sub>n,x</sub>, α<sub>c,x</sub>',`${fmt(sc.lex/1e3,2)} m, ${fmt(sc.lnx)}, ${fmt(sc.acx,3)}`,'6.3.3'],
+ ['Out-of-plane: l<sub>e,y</sub>, λ<sub>n,y</sub>, α<sub>c,y</sub>',`${fmt(sc.ley/1e3,2)} m, ${fmt(sc.lny)}, ${fmt(sc.acy,3)} (α<sub>b</sub> = ${S.ab})`,'6.3.3'],
+ ['φN<sub>c,x</sub> / φN<sub>c,y</sub>',`${fmt(PHI*sc.Ncx)} / ${fmt(PHI*sc.Ncy)} kN`,'6.3.3'],
+ ['<b>Lateral-torsional buckling</b>','',''],
+ ['l<sub>e</sub> = k<sub>t</sub> k<sub>l</sub> k<sub>r</sub> l',`${D.kt} × ${sc.kl} × ${D.kr} × ${fmt(sc.Ls,2)} m = ${fmt(sc.le/1e3,2)} m`,'5.6.3'],
+ ['M<sub>o</sub>',`${fmt(sc.Mo)} kNm`,'5.6.1.1'],
+ ['α<sub>s</sub> = 0.6[√((Ms/Mo)² + 3) − Ms/Mo]',fmt(sc.as,3),'5.6.1.1'],
+ ...sc.segs.map((s,i)=>[`Segment ${i+1} (${fmt(s.x0,2)}–${fmt(s.x1,2)} m): α<sub>m</sub>, φM<sub>b</sub>`,`${fmt(s.am,2)}, ${fmt(PHI*s.Mb)} kNm`,'5.6.1.1(a)(iii)']),
+ ['<b>Shear</b>','',''],
+ ['(d<sub>p</sub>/t<sub>w</sub>)√(fy/250), α<sub>v</sub>',`${fmt(S.wr)}, ${fmt(S.av,3)}`,'5.11.2, 5.11.5'],
+ ['φV<sub>v</sub>',`${fmt(PHI*S.Vv)} kN`,'5.11.4'],
+ ['<b>Utilisation</b>','',''],
+ ...sc.checks.map(c=>[c[0],`${fmt(c[2],2)} ${PF(c[2])}`,c[1]])];
+ return`<div class="blk"><h3>Member ${e.id}: ${esc(sec.name)}, L = ${num(sc.L,2)} m, ${D.n} segment${D.n>1?'s':''} — governing ${fmt(sc.util,2)} ${PF(sc.util)}</h3>${RT(['Item','Value','AS 4100 cl.'],rows.map(r=>[r[0],r[1],`<span class="ref">${r[2]}</span>`]),false)}</div>`}
+function buildReport(){solveAll();const m=M.meta||{},env=envelope(),dt=new Date(),ds=`${dt.getDate()} ${dt.toLocaleString('en-AU',{month:'short'})} ${dt.getFullYear()}`;
+ const fig=(d,k,cap)=>`<figure><img src="${shot(d,k)}" alt="${esc(cap)}"><figcaption>${esc(cap)}</figcaption></figure>`;
+ const uls=M.combos.filter(c=>c.type=='ULS'),sls=M.combos.filter(c=>c.type=='SLS'),allOK=M.members.every(e=>env[e.id].u<=1&&(env[e.id].dl?env[e.id].span/Math.abs(env[e.id].dl)>=M.defl:true));
+ let h=`<h1>Structural analysis and design</h1><table class="tb"><tr><td><b>Project</b><br>${esc(m.project||'–')}</td><td><b>Job no.</b><br>${esc(m.job||'–')}</td><td><b>Date</b><br>${ds}</td></tr><tr><td><b>Designed</b><br>${esc(m.by||'–')}</td><td><b>Checked</b><br>${esc(m.chk||'–')}</td><td><b>Analysis</b><br>Frame 2D, linear elastic, first order</td></tr></table>`;
+ h+=`<h2>1. Summary</h2><p>${allOK?'All members satisfy the strength checks and the deflection limit below.':'<b>One or more members do not satisfy the checks below.</b>'}</p>`+RT(['Member','Section','ULS util.','Governing check','Combination','SLS δ','Span/δ'],M.members.map(e=>{const o=env[e.id],ra=o.dl?o.span/Math.abs(o.dl):Infinity;return[e.id,esc(SEC(e.sec).name),`${num(o.u,2)} ${PF(o.u)}`,esc(o.uChk||'–'),esc(o.uSet||'–'),`${num(o.dl*1e3,1)} mm`,Number.isFinite(ra)?`L/${Math.round(ra)} ${PF(M.defl/ra)}`:'–']}));
+ h+=`<h2>2. Design basis</h2><p>Combinations of actions: AS/NZS 1170.0:2002 (Amdt 5) Clause 4.2. Steel member design: AS 4100:2020. Units kN, m, kNm; displacements mm. Global Y is vertical (up). Analysis by the direct stiffness method: linear elastic, first order, no P-Δ or shear deformation. Member self-weight is included where marked in the load case table.</p><p class="note">Section geometry is typical catalogue data; stiffness uses the tabulated A and I, capacity uses properties calculated from plate dimensions without root radii. Verify against current manufacturer data. Connections, bearing, web stiffeners, fire, fatigue, corrosion and foundations are outside this report.</p>`;
+ h+=`<h2>3. Geometry</h2>`+fig('none','','Frame geometry, member sections and supports')+`<h3>Nodes</h3>`+RT(['Node','x (m)','y (m)','Support'],M.nodes.map(n=>[n.id,num(n.x,3),num(n.y,3),supName(n.r)||'Custom']))+`<h3>Members</h3>`+RT(['Member','Nodes','L (m)','Section','End releases','Segments','k<sub>t</sub> k<sub>l</sub> k<sub>r</sub>','k<sub>e,x</sub> / k<sub>e,y</sub>'],M.members.map(e=>{const D=desDefaults(e);return[e.id,`${e.n1}–${e.n2}`,num(geom(e).L,3),esc(SEC(e.sec).name),[e.rel1&&'start pinned',e.rel2&&'end pinned'].filter(Boolean).join(', ')||'–',D.n,`${D.kt} × ${D.kl==null?klAuto(e):D.kl} × ${D.kr}`,`${D.kex} / ${D.key}`]}));
+ h+=`<h3>Sections</h3>`+RT(['Section','Material','A mm²','I<sub>x</sub> 10⁶mm⁴','Z<sub>x</sub> 10³mm³','kg/m','Strength MPa','Class','Z<sub>e</sub> 10³mm³'],M.sections.filter(s=>M.members.some(e=>e.sec==s.id)).map(s=>{const S=steelSec(s),T=!S&&timberSec(s);return[esc(s.name),esc(MAT(s.mat).name),num(s.A,0),num(s.I,2),num(s.Z,1),num(s.m,1),S?`f<sub>y</sub> ${S.fy}`:T?`f'<sub>b</sub> ${T.T.fb}`:'–',S?S.cls:'–',S?num(S.Ze/1e3,0):'–']}));
+ h+=`<h2>4. Loading</h2>`+RT(['Case','Name','Type','Self-weight'],M.cases.map(c=>[esc(c.id),esc(c.name),{G:'Permanent',Q:'Imposed',W:'Wind (ultimate)',E:'Earthquake',O:'Other'}[c.type]||c.type,c.sw?'Included':'–']));
+ for(const c of M.cases){const ls=M.loads.filter(l=>l.case==c.id);h+=`<div class="blk"><h3>Case ${esc(c.id)}: ${esc(c.name)}</h3>`+fig('none','c'+c.id,`Applied loads, case ${c.id}${c.sw?' (self-weight not drawn)':''}`)+(ls.length?RT(['Applied to','Type','Direction','Value','Position'],ls.map(l=>[`${l.on=='n'?'Node':'Member'} ${l.t}`,l.dir=='mz'?'Moment':l.kind=='udl'?'UDL':'Point',{gy:'Global Y',gx:'Global X',ly:'Local y',lx:'Local x',mz:'–'}[l.dir],`${num(l.w,2)} ${l.dir=='mz'?'kNm':l.kind=='udl'?'kN/m':'kN'}`,l.on=='m'&&l.kind=='point'?`${num(l.a,2)} m`:'–'])):'<p>No applied loads.</p>')+`</div>`}
+ h+=`<h3>Combinations</h3>`+RT(['Combination','Type',...M.cases.map(c=>esc(c.id))],M.combos.map(k=>[esc(k.name),k.type,...M.cases.map(c=>num(k.f[c.id]||0,2))]));
+ h+=`<h2>5. Analysis results</h2>`;
+ for(const k of [...uls,...sls]){const key='k'+k.id,r=RES[key];if(!r){h+=`<h3>${esc(k.name)}</h3><p>${esc(err)}</p>`;continue}
+  h+=`<h3>${esc(k.name)} (${k.type})</h3>`+(k.type=='ULS'?fig('M',key,`Bending moment (kNm), drawn on the tension side, ${k.name}`)+fig('V',key,`Shear force (kN), ${k.name}`)+fig('N',key,`Axial force (kN, tension positive), ${k.name}`):fig('D',key,`Deflected shape (exaggerated), ${k.name}`));
+  h+=`<div class="blk">`+RT(['Node','R<sub>x</sub> kN','R<sub>y</sub> kN','M kNm'],Object.entries(r.R).map(([id,v])=>[id,...v.map(x=>num(x,2))]))+RT(['Member','M* kNm','V* kN','N* kN','δ mm'],M.members.map(e=>{const mr=r.mres[e.id];return[e.id,num(mr.Mx,1),num(mr.Vx,1),num(mr.Nx,1),num(mr.rel*1e3,1)]}))+`</div>`}
+ const stl=M.members.filter(e=>env[e.id].kind=='steel'),tim=M.members.filter(e=>env[e.id].kind=='timber');
+ h+=`<h2>6. Member design</h2><p class="note">Each member is checked for every ULS combination; the sheet for each member is for the governing one.</p>`;
+ if(stl.length)h+=`<h3>Steel, AS 4100:2020</h3><p class="note">Compression and bending interaction uses the linear forms of Clauses 8.3.2, 8.4.2.2 and 8.4.4.1, which are conservative. Effective length factors are as entered for each member; k<sub>l</sub> = 1.4 is used by default where a member carries transverse load (load at the top flange, Table 5.6.3(2)). α<sub>m</sub> is calculated from the moment diagram over each segment.</p>`;
+ h+=stl.map(e=>calcSheet(e,env[e.id])).join('');
+ if(tim.length)h+=`<h3>Timber, AS 1720.1:2010 (Amdt 2)</h3><p class="note">Seasoned timber in dry service (k<sub>4</sub> = k<sub>6</sub> = 1.0). k<sub>1</sub> for each combination is that of its shortest-duration action. ρ<sub>b</sub> and ρ<sub>c</sub> use r = 0.25, the conservative end of Appendix E. Bearing, notches, holes and connections are not checked.</p>`+tim.map(e=>calcSheet(e,env[e.id])).join('');
+ const other=M.members.filter(e=>!env[e.id].kind);if(other.length)h+=`<p class="note">Members ${other.map(e=>e.id).join(', ')} are not library steel or timber sections. They have an indicative elastic stress ratio (N/A + M/Z)/φf only; they need checking to the relevant material standard.</p>`;
+ h+=`<h2>7. Serviceability</h2><p>Deflection limit span/${M.defl}, measured relative to the member chord (cantilevers: tip relative to the root tangent). Timber deflections under long-term combinations include the creep factor j<sub>2</sub> = ${M.j2||2} (AS 1720.1 Cl 2.4.1.2).</p>`+RT(['Member','Span (m)','Combination','δ (mm)','Span/δ','Result'],M.members.map(e=>{const o=env[e.id],ra=o.dl?o.span/Math.abs(o.dl):Infinity;return[e.id,num(o.span,2),esc(o.dlSet||'–'),num(o.dl*1e3,1),Number.isFinite(ra)?`L/${Math.round(ra)}`:'–',Number.isFinite(ra)?PF(M.defl/ra):'–']}));
+ return h}
+function reportDoc(body){return`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc((M.meta&&M.meta.project)||'Frame 2D')} calculations</title><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet"><style>body{margin:0;background:#e9ebec;padding:10mm 0}${REPCSS}</style></head><body><div class="rep">${body}</div></body></html>`}
+let repHTML='';
+function openReport(){const ov=document.getElementById('repOv');const m=M.meta||(M.meta={});for(const [id,k] of [['rpProj','project'],['rpJob','job'],['rpBy','by'],['rpChk','chk']]){const el=document.getElementById(id);el.value=m[k]||'';el.onchange=()=>{m[k]=el.value;try{localStorage.setItem('frame2d',JSON.stringify({M,uid}))}catch(_){}renderReport()}}
+ document.getElementById('repPr').hidden=!!window.claude;ov.hidden=false;renderReport();ov.scrollTop=0}
+function renderReport(){const b=document.getElementById('repBody');b.innerHTML='<p>Building report…</p>';setTimeout(()=>{try{repHTML=buildReport();b.innerHTML=repHTML}catch(x){b.textContent='Could not build the report: '+x.message}},30)}
+document.getElementById('repB').onclick=openReport;
+document.getElementById('repX').onclick=()=>{document.getElementById('repOv').hidden=true};
+document.getElementById('repPr').onclick=()=>{try{window.print()}catch(_){}};
+document.getElementById('repDl').onclick=()=>{if(!repHTML)return;const fn=`${((M.meta&&M.meta.job)||'frame')}-calcs.html`.replace(/[^\w.-]+/g,'-'),blob=new Blob([reportDoc(repHTML)],{type:'text/html'});
+ if(DL){DL.save({filename:fn,data:blob}).catch(e=>{if(e&&e.code!='declined')showErr('Could not save the report here')});return}const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fn;a.click()};
+document.getElementById('repcss').textContent=REPCSS;
+
+/* ---------- Boot ---------- */
+try{const s=JSON.parse(localStorage.getItem('frame2d')||'null');if(s&&s.M&&Array.isArray(s.M.nodes)){M=s.M;uid=s.uid}}catch(_){}
+if(!M)M=PRESETS.portal();
+solveAll();const firstULS=M.combos.find(c=>c.type=='ULS'&&Object.values(c.f).filter(Boolean).length>1);if(firstULS)rkey='k'+firstULS.id;
+document.getElementById('diag').value=diag;setTool('select');renderPane();
+new ResizeObserver(()=>{const fresh=!W;resize();if(fresh)fit()}).observe(stage);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+window.FRAME={analyse,timberCheck,designCheck,steelCheck,steelSec,buildReport,get M(){return M},set M(v){M=v},PRESETS,solveAll,RES:()=>RES,envelope};
+}
+</script>
+</body>
+</html>
